@@ -345,9 +345,14 @@ enum ScoreAnalyzer {
         // 同一首曲子里低音区与高音区的采样能量差可达 2~3 倍（实测拜厄3：低音列 54~63M，
         // 中音列 25~38M），拿全曲中位数当基准必然把低音列判成「太响」。改为取「最低期望音
         // 落在 ±5 半音内」的命中列能量中位数作逐列基准，样本不足 2 个时回退全曲中位数。
-        var okPV: [(Int, Double)] = []
+        // 音量基准样本：(最小期望音, 按声部数归一后的 rms, 谱面时刻)。
+        // 归一用 √音符数——多个音同时响时能量近似线性叠加、幅度按平方根增长，
+        // 不归一的话「低音相同的三音和弦」会比「单音」响 3~8 倍，被整片判成「太响」
+        // （实测卡农 32 处、裸体舞曲 15 处全属此类）。
+        var okPV: [(Int, Double, Double)] = []
         for i in 0..<nCols where status[i] == 0 && rmsA[i] > 0 && !cols[i].pitches.isEmpty {
-            okPV.append((cols[i].pitches.min()!, rmsA[i]))
+            let k = Double(max(1, cols[i].pitches.count)).squareRoot()
+            okPV.append((cols[i].pitches.min()!, rmsA[i] / k, cols[i].t))
         }
 
         // 多弹：只把「远离所有列预测时刻」的孤立起音记为真正多弹。
@@ -383,22 +388,25 @@ enum ScoreAnalyzer {
                 dt = abs(best) <= 0.60 ? best : 0.0
             }
 
-            // 音量基准分三级（48 首干净演奏实测：±5 半音邻域中位数会把整个低音区/共振峰
-            // 误判成「太响」，58 处误报；改为同音高中位数后只剩 2 处）：
-            //   ① 同音高且样本 ≥2 → 用其中位数。房间共振、喇叭频响、sf2 采样力度都随
-            //      音高陡变（实测小星星 C4 列 33~40M，同曲 E4/G4 只有 7~16M，差 3.5 倍），
-            //      只有同音高对比才可比；
-            //   ② 样本不足 → ±5 半音邻域中位数；
-            //   ③ 再不足 → 全曲中位数。
+            // 音量基准分四级（48 首干净演奏实测：±5 半音邻域中位数会把整个低音区/共振峰
+            // 误判成「太响」，58 处误报）：
+            //   ① 同音高且时间邻近（±20s）→ 归一化中位数 × √本次声部数（长曲子电平会缓慢漂移）；
+            //   ② 同音高（全曲）→ 同上；
+            //   ③ ±5 半音邻域中位数；④ 全曲中位数。
             var base = medRms
             if !okPV.isEmpty && !cols[ci].pitches.isEmpty {
                 let mp = cols[ci].pitches.min()!
-                let same = okPV.filter { $0.0 == mp }.map { $0.1 }
-                if same.count >= 2 {
-                    base = median(same)
+                let t0 = cols[ci].t
+                let kn = Double(max(1, cols[ci].pitches.count)).squareRoot()
+                let localSame = okPV.filter { $0.0 == mp && abs($0.2 - t0) <= 20.0 }.map { $0.1 }
+                let allSame = okPV.filter { $0.0 == mp }.map { $0.1 }
+                if localSame.count >= 2 {
+                    base = median(localSame) * kn
+                } else if allSame.count >= 2 {
+                    base = median(allSame) * kn
                 } else {
                     let near = okPV.filter { abs($0.0 - mp) <= 5 }.map { $0.1 }
-                    if near.count >= 2 { base = median(near) }
+                    if near.count >= 2 { base = median(near) * kn }
                 }
             }
             let ratio = base > 0 ? rmsA[ci] / base : 1.0
