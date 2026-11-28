@@ -29,9 +29,17 @@ enum Diag {
     }
 
     /// 一次练琴结束后把全部诊断物料落盘
+    /// - Parameter dirOverride: 自动测试时传 run_NNN 子目录，避免每轮互相覆盖
     static func dump(song: Song, parsed: ParsedSong?, bpm: Int,
-                     pcm: [Int16], result: ScoreResult) {
-        let dir = self.dir
+                     pcm: [Int16], result: ScoreResult, into dirOverride: URL? = nil) {
+        let dir = dirOverride ?? self.dir
+        if !FileManager.default.fileExists(atPath: dir.path) {
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+        func w(_ name: String, _ text: String) {
+            try? text.data(using: .utf8)?
+                .write(to: dir.appendingPathComponent(name), options: .atomic)
+        }
 
         // meta
         var meta = "song=\(song.id) name=\(song.name)\n"
@@ -45,7 +53,7 @@ enum Diag {
         meta += "recSec=\(String(format: "%.2f", Double(pcm.count) / 16000.0)) samples=\(pcm.count)\n"
         meta += "summary=\(result.summary)\n"
         meta += "at=\(ISO8601DateFormatter().string(from: Date()))\n"
-        write("last_meta.txt", meta)
+        w("last_meta.txt", meta)
 
         // 音符表（可与 PC 端 DumpNotes 逐行比对，验证 Swift 解析与 Java 一致）
         if let ps = parsed {
@@ -53,7 +61,7 @@ enum Diag {
             for n in ps.notes {
                 s += "\(n.startTick),\(n.durationTick),\(n.pitch),\(n.column)\n"
             }
-            write("last_notes.csv", s)
+            w("last_notes.csv", s)
         }
 
         // 逐列诊断（对应安卓 ScoreDiag）
@@ -66,19 +74,19 @@ enum Diag {
             cols += String(format: "\t%lld\t%.2f\t%d\t%d\n",
                            r.rms, r.rmsRatio, r.expP, r.locP)
         }
-        write("last_cols.txt", cols)
-        write("last_score.json", result.jsonString())
+        w("last_cols.txt", cols)
+        w("last_score.json", result.jsonString())
 
         // 录音（供 PC 复核）
         if let src = wav(pcm) {
-            let dst = file("last_rec.wav")
+            let dst = dir.appendingPathComponent("last_rec.wav")
             try? FileManager.default.removeItem(at: dst)
             try? FileManager.default.copyItem(at: src, to: dst)
         }
 
         // 追加一条历史，便于连续多次测试对比
         let line = "\(ISO8601DateFormatter().string(from: Date())) \(song.id) bpm=\(bpm) \(result.summary)\n"
-        let hp = dir.appendingPathComponent("history.log")
+        let hp = self.dir.appendingPathComponent("history.log")
         if let h = try? FileHandle(forWritingTo: hp) {
             h.seekToEndOfFile()
             h.write(line.data(using: .utf8) ?? Data())

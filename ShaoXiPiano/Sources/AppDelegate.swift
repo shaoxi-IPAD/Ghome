@@ -10,6 +10,10 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         w.rootViewController = MainTabBarController()
         w.makeKeyAndVisible()
         window = w
+        // 无人值守自动测试：Documents/Diag/autorun.txt 存在则接管，跑完自动停止
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
+            AutoTest.shared.startIfConfigured()
+        }
         return true
     }
 }

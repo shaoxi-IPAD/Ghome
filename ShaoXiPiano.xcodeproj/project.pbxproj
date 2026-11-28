@@ -9,6 +9,7 @@
 /* Begin PBXBuildFile section */
 		725B00C612DFAFBA3EB2D42E /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4ADD5C2E1825DD6E988FC31 /* AppDelegate.swift */; };
 		6DA5043A8A500239A83A7D1F /* AudioRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7B41190CB734A332CCB8494 /* AudioRecorder.swift */; };
+		38F2AD516FDA77B37FEA4E2A /* AutoTest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4873FEFF094ECDF37EA7AF5D /* AutoTest.swift */; };
 		6A07039DB3806F6643BA78F3 /* BasicViewControllers.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1257F655F0A73635F83642E /* BasicViewControllers.swift */; };
 		A15105406B09281AD9B2C4AA /* Catalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BB25BD3B123C441A645430F /* Catalog.swift */; };
 		970D0738C0E3A349E256143D /* Diag.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E965A125D5464152A15A5C4 /* Diag.swift */; };
@@ -30,6 +31,7 @@
 /* Begin PBXFileReference section */
 		D4ADD5C2E1825DD6E988FC31 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		C7B41190CB734A332CCB8494 /* AudioRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioRecorder.swift; sourceTree = "<group>"; };
+		4873FEFF094ECDF37EA7AF5D /* AutoTest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AutoTest.swift; sourceTree = "<group>"; };
 		B1257F655F0A73635F83642E /* BasicViewControllers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BasicViewControllers.swift; sourceTree = "<group>"; };
 		1BB25BD3B123C441A645430F /* Catalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Catalog.swift; sourceTree = "<group>"; };
 		4E965A125D5464152A15A5C4 /* Diag.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Diag.swift; sourceTree = "<group>"; };
@@ -74,6 +76,7 @@
 			children = (
 				D4ADD5C2E1825DD6E988FC31 /* AppDelegate.swift */,
 				C7B41190CB734A332CCB8494 /* AudioRecorder.swift */,
+				4873FEFF094ECDF37EA7AF5D /* AutoTest.swift */,
 				B1257F655F0A73635F83642E /* BasicViewControllers.swift */,
 				1BB25BD3B123C441A645430F /* Catalog.swift */,
 				4E965A125D5464152A15A5C4 /* Diag.swift */,
@@ -168,6 +171,7 @@
 			files = (
 				725B00C612DFAFBA3EB2D42E /* AppDelegate.swift in Sources */,
 				6DA5043A8A500239A83A7D1F /* AudioRecorder.swift in Sources */,
+				38F2AD516FDA77B37FEA4E2A /* AutoTest.swift in Sources */,
 				6A07039DB3806F6643BA78F3 /* BasicViewControllers.swift in Sources */,
 				A15105406B09281AD9B2C4AA /* Catalog.swift in Sources */,
 				970D0738C0E3A349E256143D /* Diag.swift in Sources */,
@@ -245,9 +249,9 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				INFOPLIST_FILE = ShaoXiPiano/Info.plist;
-				MARKETING_VERSION = 1.1;
+				MARKETING_VERSION = 1.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.xhnf.shaoxi.piano;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
@@ -262,9 +266,9 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 2;
+				CURRENT_PROJECT_VERSION = 3;
 				INFOPLIST_FILE = ShaoXiPiano/Info.plist;
-				MARKETING_VERSION = 1.1;
+				MARKETING_VERSION = 1.2;
 				PRODUCT_BUNDLE_IDENTIFIER = com.xhnf.shaoxi.piano;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
