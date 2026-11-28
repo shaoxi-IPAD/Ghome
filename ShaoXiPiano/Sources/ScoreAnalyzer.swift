@@ -38,9 +38,13 @@ enum ScoreAnalyzer {
         var t: Double = 0
         var pitches: Set<Int> = []
         var noteIdx: Int = -1
+        /// 小节号（从 1 起）与拍位（从 1 起，四分音符为一拍），用于把错因精确报到谱面位置
+        var measure: Int = 0
+        var beat: Double = 0
     }
 
-    static func analyze(notes: [Note], ppq: Int, bpm: Float, pcm rawPcm: [Int16]) -> ScoreResult? {
+    static func analyze(notes: [Note], ppq: Int, bpm: Float, pcm rawPcm: [Int16],
+                        numerator: Int = 4, denominator: Int = 4) -> ScoreResult? {
         guard !notes.isEmpty, rawPcm.count >= SR else { return nil }
 
         // ---- 输入自动增益 ----
@@ -49,7 +53,7 @@ enum ScoreAnalyzer {
         // 这么低的电平会被整体当成静音，整首判成「全部漏弹」。统一把 99.5 分位电平
         // 拉到满量程 50%，增益上限 64 倍（再高只会放大底噪）。
         let pcm = autoGain(rawPcm)
-        let cols = buildColumns(notes, ppq: ppq, bpm: bpm)
+        let cols = buildColumns(notes, ppq: ppq, bpm: bpm, numerator: numerator, denominator: denominator)
         guard !cols.isEmpty else { return nil }
 
         var allExp = Set<Int>()
@@ -453,7 +457,9 @@ enum ScoreAnalyzer {
                 locP: locPA[ci],
                 t: cols[ci].t,
                 predT: predA[ci],
-                foundT: foundA[ci]
+                foundT: foundA[ci],
+                measure: cols[ci].measure,
+                beat: cols[ci].beat
             ))
         }
 
@@ -482,8 +488,13 @@ enum ScoreAnalyzer {
 
     // MARK: - 内部算法
 
-    private static func buildColumns(_ notes: [Note], ppq: Int, bpm: Float) -> [Col] {
+    private static func buildColumns(_ notes: [Note], ppq: Int, bpm: Float,
+                                    numerator: Int = 4, denominator: Int = 4) -> [Col] {
         let secPerTick = 60.0 / (Double(ppq) * Double(bpm))
+        // 一小节多少 tick、一拍多少 tick（拍单位 = 四分音符，6/8 拍会显示成 1.5 拍这种）
+        let beatsPerMeasure = max(1, numerator)
+        let beatTicks = Double(ppq) * 4.0 / Double(max(1, denominator))
+        let ticksPerMeasure = beatTicks * Double(beatsPerMeasure)
         var map: [Int: Col] = [:]
         var maxCol = -1
         for (i, n) in notes.enumerated() {
@@ -492,6 +503,13 @@ enum ScoreAnalyzer {
             if map[n.column] == nil {
                 c.t = t
                 c.noteIdx = i
+                // 小节与拍位：优先用 MIDI 自带的小节号，小节内偏移按拍长换算
+                let m = n.measure > 0 ? n.measure : 1
+                c.measure = m
+                let inMeasure = Double(n.startTick) - Double(m - 1) * ticksPerMeasure
+                let b = inMeasure / beatTicks
+                c.beat = (b * 4).rounded() / 4   // 精确到 1/4 拍
+                if c.beat < 1 { c.beat = 1 }
             } else if t < c.t {
                 c.t = t
             }

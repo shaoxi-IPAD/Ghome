@@ -220,15 +220,28 @@ function clearMarks(){
   marksLayer = null;
 }
 
-function drawMark(layer, bb, e){
+/* 错因配色：音高类=红、节奏类=橙、音量类=蓝、多弹=紫。
+   一眼能分出「是弹错了音」还是「是节奏没对上」。 */
+function typeColor(t){
+  if (t === 'wrong') return '#E24B4B';
+  if (t === 'miss')  return '#8C8C8C';
+  if (t === 'early' || t === 'late') return '#F08A00';
+  if (t === 'soft' || t === 'loud')  return '#2D7FD3';
+  if (t === 'extra') return '#9B51E0';
+  return '#E24B4B';
+}
+
+function drawMark(layer, bb, e, step){
   var NS = 'http://www.w3.org/2000/svg';
   var cx = bb.x + bb.width / 2;
   var cy = bb.y + bb.height / 2;
   var rx = Math.max(bb.width  * 0.70, 14);
   var ry = Math.max(bb.height * 0.70, 14);
+  var col = typeColor(e.type);
 
   var g = document.createElementNS(NS, 'g');
-  g.setAttribute('data-idx', e.idx);
+  g.setAttribute('data-idx', e.col != null ? e.col : e.idx);
+  g.setAttribute('data-step', (step != null ? step : (e.col != null ? e.col : e.idx)));
 
   var el = document.createElementNS(NS, 'ellipse');
   el.setAttribute('cx', cx);
@@ -236,30 +249,47 @@ function drawMark(layer, bb, e){
   el.setAttribute('rx', rx);
   el.setAttribute('ry', ry);
   el.setAttribute('fill', 'none');
-  el.setAttribute('stroke', '#E24B4B');
+  el.setAttribute('stroke', col);
   el.setAttribute('stroke-width', '3.5');
   el.setAttribute('opacity', '0.95');
   g.appendChild(el);
 
-  // 标签：序号 + 错因字（白描边保证压在五线谱上也看得清）
+  // 标签：优先用原生侧给的精确位置文字（如「3小节2拍 错」），否则退回 序号+错因字
+  var tc = typeChar(e.type);
+  var txt = (e.label != null && e.label !== '') ? (('' + e.label) + tc)
+            : (((e.seq != null) ? ('' + e.seq) : '') + tc);
   var tx = document.createElementNS(NS, 'text');
   tx.setAttribute('x', cx);
   tx.setAttribute('y', bb.y - 6);
-  tx.setAttribute('fill', '#E24B4B');
+  tx.setAttribute('fill', col);
   tx.setAttribute('font-size', '15');
   tx.setAttribute('font-weight', 'bold');
   tx.setAttribute('text-anchor', 'middle');
   tx.setAttribute('stroke', '#FFFFFF');
   tx.setAttribute('stroke-width', '3');
   tx.setAttribute('paint-order', 'stroke');
-  tx.textContent = ((e.seq != null) ? ('' + e.seq) : '') + typeChar(e.type);
+  tx.textContent = txt;
   g.appendChild(tx);
 
   layer.appendChild(g);
   return 1;
 }
 
-function markErrors(json){
+/* 列号 -> 谱面步号（= 预扫描下标）
+   OSMD 光标按「时间位置」步进，和弦只算一步，而 App 的列号也是按起始时刻分组的，
+   两者口径本就一致；但 OSMD 在跨声部/跨小节处可能多步或少步，长度不等时按比例映射，
+   保证红标至少落在正确的区段上，不会整体偏移。 */
+function cellForCol(col, colCount){
+  if (col == null) return -1;
+  if (!colCount || colCount <= 0 || !noteBoxes.length) return col;
+  if (noteBoxes.length === colCount) return col;
+  var k = Math.round(col * noteBoxes.length / colCount);
+  return Math.max(0, Math.min(noteBoxes.length - 1, k));
+}
+
+/* markErrors(errors, colCount)
+   errors: [{col, type, seq, label, idx}]  col 为 App 的列号（优先），idx 为音符下标（兜底） */
+function markErrors(json, colCount){
   try {
     clearMarks();
     if (!osmd || !cursor) return 0;
@@ -268,46 +298,51 @@ function markErrors(json){
     var svg = document.querySelector('#score svg');
     if (!svg) return 0;
 
-    var map = {}, maxIdx = -1;
-    for (var i = 0; i < errs.length; i++) {
-      var e = errs[i];
-      if (e == null || e.idx == null) continue;
-      map[e.idx] = e;
-      if (e.idx > maxIdx) maxIdx = e.idx;
-    }
-    if (maxIdx < 0) return 0;
+    // 预扫描表是红标定位的依据（同时给实时高亮用）。没有就先建一次。
+    if (!noteBoxes.length) { try { indexNoteBoxes(); } catch(e0){} }
 
-    cursor.reset(); curIdx = 0;
     marksLayer = document.createElementNS('http://www.w3.org/2000/svg', 'g');
     marksLayer.setAttribute('id', 'errMarks');
 
-    var drawn = 0;
-    for (var k = 0; k <= maxIdx; k++) {
-      try { cursor.next(); } catch(err){ break; }
-      curIdx = k + 1;
-      var e2 = map[k];
-      if (!e2) continue;
-      var ce = cursor.cursorElement;
-      if (!ce) continue;
-      var bb;
-      try { bb = ce.getBBox(); } catch(err2){ continue; }
-      if (!bb || (bb.width <= 0 && bb.height <= 0)) continue;
-      drawn += drawMark(marksLayer, bb, e2);
+    var drawn = 0, offTable = 0;
+    for (var i = 0; i < errs.length; i++) {
+      var e = errs[i];
+      if (e == null) continue;
+      var step = cellForCol((e.col != null ? e.col : null), colCount);
+      var bb = null;
+      if (noteBoxes.length && step >= 0 && step < noteBoxes.length) {
+        bb = noteBoxes[step];
+        if (!bb) offTable++;
+      } else if (e.idx != null && e.idx >= 0) {
+        // 没有预扫描表（老路径）：退化为光标步走
+        bb = null;
+      }
+      if (!bb) continue;
+      drawn += drawMark(marksLayer, bb, e, step);
     }
     svg.appendChild(marksLayer);
 
     // 回看默认跳到第一个错音并放大，让红圈立刻可见；点清单其它行再跳近
     if (errs.length > 0) {
-      try { jumpToNote(errs[0].idx, 1.8); }
+      var firstStep = cellForCol(errs[0].col != null ? errs[0].col : null, colCount);
+      try { jumpToNote(firstStep >= 0 ? firstStep : (errs[0].idx || 0), 1.8); }
       catch (e) { zoom = 1.0; cursor.reset(); curIdx = 0; fitView(); }
     } else {
       zoom = 1.0; cursor.reset(); curIdx = 0; fitView();
     }
-    if (window.AndroidBridge && window.AndroidBridge.onMarks) window.AndroidBridge.onMarks(drawn);
+    if (window.iosBridge && window.iosBridge.onMarks)
+      window.iosBridge.onMarks(drawn, errs.length, noteBoxes.length, (colCount || 0), offTable);
     return drawn;
   } catch(e){
     return 0;
   }
+}
+
+/* 按列号跳转（错误清单点击用）：列号 -> 谱面步号后再驱动光标 */
+function jumpToCol(col, colCount, z){
+  var step = cellForCol(col, colCount);
+  if (step < 0) step = 0;
+  return jumpToNote(step, z);
 }
 
 function highlightMark(idx){
@@ -316,7 +351,8 @@ function highlightMark(idx){
     var gs = marksLayer.querySelectorAll('g');
     for (var i = 0; i < gs.length; i++) {
       var g = gs[i];
-      var on = (g.getAttribute('data-idx') === String(idx));
+      var on = (g.getAttribute('data-step') === String(idx)) ||
+               (g.getAttribute('data-idx') === String(idx));
       var el = g.querySelector('ellipse');
       if (!el) continue;
       el.setAttribute('stroke-width', on ? '6' : '3.5');

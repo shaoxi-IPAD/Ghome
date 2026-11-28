@@ -71,6 +71,14 @@ final class ReportViewController: UIViewController {
         errLb.textAlignment = .center
         errLb.text = "错音 \(record.wrong) · 漏弹 \(record.miss) · 多弹 \(record.extra) · 音量 \(s.soft + s.loud)"
 
+        // 最需要练的地方：直接把「第几小节第几拍、什么错」列出来，不用点进回看页也知道问题在哪
+        let focusLb = UILabel()
+        focusLb.numberOfLines = 0
+        focusLb.font = .systemFont(ofSize: 13)
+        focusLb.textColor = UIColor(white: 0.25, alpha: 1)
+        let focus = self.focusLines()
+        focusLb.text = focus
+
         // 按钮
         let listenBtn = actionButton("回听", #selector(playRecording), UIColor(white: 0.88, alpha: 1))
         let stdBtn = actionButton("标准", #selector(playStandard), UIColor(white: 0.88, alpha: 1))
@@ -82,7 +90,7 @@ final class ReportViewController: UIViewController {
         row.distribution = .fillEqually
 
         let stack = UIStackView(arrangedSubviews: [
-            songLb, dateLb, scoreLb, unitLb, statBox, errLb, row,
+            songLb, dateLb, scoreLb, unitLb, statBox, errLb, focusLb, row,
         ])
         stack.axis = .vertical
         stack.spacing = 12
@@ -91,6 +99,8 @@ final class ReportViewController: UIViewController {
         stack.setCustomSpacing(0, after: scoreLb)
         stack.setCustomSpacing(18, after: unitLb)
         stack.setCustomSpacing(20, after: statBox)
+        stack.setCustomSpacing(14, after: errLb)
+        stack.setCustomSpacing(16, after: focusLb)
         stack.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(stack)
         NSLayoutConstraint.activate([
@@ -164,6 +174,31 @@ final class ReportViewController: UIViewController {
         r.soft = s["soft"] as? Int ?? 0
         r.loud = s["loud"] as? Int ?? 0
         return r
+    }
+
+    /// 「最需要练的 3 处」：按严重度挑前 3 条，带上小节/拍位
+    private func focusLines() -> String {
+        guard let d = record.summaryJSON.data(using: .utf8),
+              let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+              let notes = obj["notes"] as? [[String: Any]] else { return "" }
+        let extras = obj["extras"] as? [[String: Any]] ?? []
+        let p = ScoreMarkPayload.build(notes: notes, extras: extras, total: notes.count)
+        guard !p.items.isEmpty else {
+            return "这首弹得很干净，没有需要特别返工的地方。"
+        }
+        var lines: [String] = ["最需要练的 \(min(3, p.items.count)) 处："]
+        for it in p.items.prefix(3) {
+            let pos = it.measure > 0
+                ? "第 \(it.measure) 小节第 \(ScoreMarkPayload.beatText(it.beat)) 拍"
+                : "第 \(it.col + 1) 个位置"
+            lines.append("· \(pos) · \(it.title)：\(it.shortDetail)")
+        }
+        if p.items.count > 3 {
+            lines.append("（共 \(p.items.count) 处，点「回看红标」看全部）")
+        } else {
+            lines.append("（点「回看红标」在五线谱上查看）")
+        }
+        return lines.joined(separator: "\n")
     }
 
     // MARK: - 动作

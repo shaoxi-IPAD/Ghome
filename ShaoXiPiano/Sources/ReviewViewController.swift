@@ -5,17 +5,14 @@ import AVFoundation
 /// 回看页：得分(两位小数) + 五线谱红标 + 合并错误清单(点行跳谱) + 回听/标准
 final class ReviewViewController: UIViewController, UITableViewDataSource, UITableViewDelegate, WKScriptMessageHandler {
     var record: ScoreRecord!
-    private var merged: [MergedErr] = []
+    private var merged: [ScoreMarkPayload.Item] = []
+    private var colCount: Int = 0
+    /// markErrors 实际画出的红标数（JS 回传），用于判断是否需要重试
+    private var marksDrawn = 0
+    private var pendingMarkTotal = 0
     private var web: WKWebView!
     private var table: UITableView!
     private var audioPlayer: AVAudioPlayer?
-
-    private struct MergedErr {
-        var noteIdx: Int
-        var title: String
-        var desc: String
-        var col: Int
-    }
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -92,43 +89,11 @@ final class ReviewViewController: UIViewController, UITableViewDataSource, UITab
         guard let data = record.summaryJSON.data(using: .utf8),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let notes = obj["notes"] as? [[String: Any]] else { return }
-        let descs: [String: String] = [
-            "wrong": "音高不对", "miss": "漏弹", "early": "抢拍", "late": "拖拍",
-            "soft": "音量偏轻", "loud": "音量偏响", "extra": "多弹",
-        ]
-        let titles: [String: String] = [
-            "wrong": "错音", "miss": "漏弹", "early": "节奏", "late": "节奏",
-            "soft": "音量", "loud": "音量", "extra": "多弹",
-        ]
-        let severity = ["miss": 3, "wrong": 2, "early": 1, "late": 1, "extra": 1, "soft": 0, "loud": 0]
-        var byNote: [Int: [String]] = [:]
-        var noteCols: [Int: Int] = [:]
-        for n in notes {
-            let err = n["err"] as? String ?? "ok"
-            if err == "ok" { continue }
-            let ni = n["noteIdx"] as? Int ?? -1
-            let col = n["col"] as? Int ?? 0
-            byNote[ni, default: []].append(err)
-            noteCols[ni] = col
-        }
-        if let extras = obj["extras"] as? [[String: Any]] {
-            for e in extras {
-                let ni = e["noteIdx"] as? Int ?? -1
-                let col = e["col"] as? Int ?? 0
-                byNote[ni, default: []].append("extra")
-                noteCols[ni] = col
-            }
-        }
-        let sorted = byNote.keys.sorted()
-        for ni in sorted {
-            let errs = byNote[ni]!
-            let best = errs.max { a, b in (severity[a] ?? 0) < (severity[b] ?? 0) } ?? errs[0]
-            let title = titles[best] ?? "问题"
-            let parts = errs.map { descs[$0] ?? $0 }
-            merged.append(MergedErr(noteIdx: ni, title: title,
-                                    desc: Array(Set(parts)).sorted().joined(separator: "、"),
-                                    col: noteCols[ni] ?? 0))
-        }
+        let extras = obj["extras"] as? [[String: Any]] ?? []
+        // 位置、文案、配色统一由 ScoreMarkPayload 生成，练琴页与回看页口径一致
+        let p = ScoreMarkPayload.build(notes: notes, extras: extras, total: notes.count)
+        merged = p.items
+        colCount = p.colCount
     }
 
     private func loadScore() {
@@ -152,15 +117,26 @@ final class ReviewViewController: UIViewController, UITableViewDataSource, UITab
         }
     }
 
-    /// 逐级重试打红标：OSMD 渲染完成时间在 iPad 老机型上不确定
+    /// 逐级重试打红标：OSMD 渲染完成时间在 iPad 老机型上不确定。
+    /// 判定成功不看 JS 异常（未定义函数在 WKWebView 里未必抛错），而是看 markErrors 的
+    /// 回传 drawn 数——真画出去了才算成功。
     private func applyMarks(attempt: Int = 0) {
-        guard !merged.isEmpty else { return }
-        let bad = merged.map { ["idx": $0.noteIdx, "err": $0.title] as [String: Any] }
+        let marks = merged.filter { $0.type != "extra" }
+        guard !marks.isEmpty else { return }
+        let bad: [[String: Any]] = marks.map {
+            ["col": $0.col, "type": $0.type, "seq": $0.col + 1,
+             "label": $0.label, "idx": $0.noteIdx]
+        }
         guard let d = try? JSONSerialization.data(withJSONObject: bad, options: []),
-              let s = String(data: d, encoding: .utf8) else { return }
-        web.evaluateJavaScript("drawMarks(\(s))") { _, err in
-            if err != nil && attempt < 3 {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+              let js = String(data: d, encoding: .utf8) else { return }
+        pendingMarkTotal = marks.count
+        web.evaluateJavaScript("markErrors(\(js),\(colCount))") { _, err in
+            if let e = err {
+                Diag.write("review_marks.txt", "js err: \(e.localizedDescription)\n")
+            }
+            // 300ms 内没收到 drawn 回传就重试，最多 5 次
+            if self.marksDrawn <= 0 && attempt < 5 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
                     self.applyMarks(attempt: attempt + 1)
                 }
             }
@@ -172,15 +148,21 @@ final class ReviewViewController: UIViewController, UITableViewDataSource, UITab
     func tableView(_ t: UITableView, cellForRowAt ip: IndexPath) -> UITableViewCell {
         let c = t.dequeueReusableCell(withIdentifier: "err", for: ip)
         let e = merged[ip.row]
-        c.textLabel?.text = "第 \(e.noteIdx + 1) 个音 · \(e.title)"
-        c.detailTextLabel?.text = e.desc
+        let pos = e.measure > 0
+            ? "第 \(e.measure) 小节 第 \(ScoreMarkPayload.beatText(e.beat)) 拍"
+            : "第 \(e.col + 1) 个位置"
+        c.textLabel?.text = "\(pos) · \(e.title)"
+        c.textLabel?.font = .systemFont(ofSize: 15, weight: .semibold)
+        c.detailTextLabel?.text = e.detail
+        c.detailTextLabel?.numberOfLines = 2
+        c.detailTextLabel?.font = .systemFont(ofSize: 12)
         return c
     }
 
     func tableView(_ t: UITableView, didSelectRowAt ip: IndexPath) {
         t.deselectRow(at: ip, animated: true)
         let e = merged[ip.row]
-        web.evaluateJavaScript("jumpToNote(\(e.noteIdx), 2.2)", completionHandler: nil)
+        web.evaluateJavaScript("jumpToCol(\(e.col),\(colCount),2.2)", completionHandler: nil)
     }
 
     @objc private func playRecording() {
@@ -204,5 +186,16 @@ final class ReviewViewController: UIViewController, UITableViewDataSource, UITab
     }
 
     func userContentController(_ userContentController: WKUserContentController,
-                               didReceive message: WKScriptMessage) {}
+                               didReceive message: WKScriptMessage) {
+        guard let arr = message.body as? [Any], let kind = arr.first as? String else { return }
+        if kind == "marks" {
+            let drawn = (arr.count > 1 ? (arr[1] as? NSNumber)?.intValue : nil) ?? 0
+            let total = (arr.count > 2 ? (arr[2] as? NSNumber)?.intValue : nil) ?? -1
+            let boxes = (arr.count > 3 ? (arr[3] as? NSNumber)?.intValue : nil) ?? -1
+            let cc = (arr.count > 4 ? (arr[4] as? NSNumber)?.intValue : nil) ?? -1
+            marksDrawn = drawn
+            Diag.write("review_marks.txt",
+                       "drawn=\(drawn)/\(total) boxes=\(boxes) cols=\(cc) want=\(pendingMarkTotal)\n")
+        }
+    }
 }

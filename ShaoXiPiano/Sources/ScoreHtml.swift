@@ -65,7 +65,11 @@ enum ScoreHtml {
           function _post(a){ try { window.webkit.messageHandlers.iosBridge.postMessage(a); } catch(e){} }
           iosBridge.onReady = function(n){ _post(['ready', n]); };
           iosBridge.onError = function(s){ _post(['err', String(s)]); };
-          iosBridge.onMarks = function(n){ _post(['marks', n]); };
+          iosBridge.onMarks = function(){
+            var a = Array.prototype.slice.call(arguments);
+            a.unshift('marks');
+            _post(a);
+          };
           iosBridge.onZoom  = function(z){ _post(['zoom', z]); };
           iosBridge.liveLog = function(){
             var a = Array.prototype.slice.call(arguments);

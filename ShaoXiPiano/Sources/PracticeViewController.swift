@@ -248,7 +248,8 @@ final class PracticeViewController: UIViewController, WKScriptMessageHandler {
         DispatchQueue.global(qos: .userInitiated).async {
             let result = ScoreAnalyzer.analyze(
                 notes: ps.notes, ppq: ps.ppq,
-                bpm: Float(AppSettings.shared.defaultBpm), pcm: pcm)
+                bpm: Float(AppSettings.shared.defaultBpm), pcm: pcm,
+                numerator: ps.numerator, denominator: ps.denominator)
             DispatchQueue.main.async {
                 guard let r = result else {
                     self.statusLv.text = "打分失败，请重试"
@@ -280,10 +281,15 @@ final class PracticeViewController: UIViewController, WKScriptMessageHandler {
     }
 
     private func markErrors(_ r: ScoreResult) {
-        let bad = r.notes.filter { $0.err != "ok" }.map { ["idx": $0.noteIdx, "err": $0.err] as [String: Any] }
-        guard let data = try? JSONSerialization.data(withJSONObject: bad, options: []),
+        let payload = ScoreMarkPayload.build(result: r, extras: r.extras)
+        guard !payload.list.isEmpty,
+              let data = try? JSONSerialization.data(withJSONObject: payload.list, options: []),
               let s = String(data: data, encoding: .utf8) else { return }
-        web.evaluateJavaScript("drawMarks(\(s))", completionHandler: nil)
+        // 注意函数名必须是 score.html 里的 markErrors（历史上误写成 drawMarks，
+        // WKWebView 对未定义函数不报错、静默失败，红标一次都没画出来过）
+        web.evaluateJavaScript("markErrors(\(s),\(payload.colCount))") { _, err in
+            if let e = err { self.tr("markErrors JS err \(e.localizedDescription)") }
+        }
     }
 
     @objc private func playRecording() {
@@ -344,6 +350,15 @@ final class PracticeViewController: UIViewController, WKScriptMessageHandler {
         guard let arr = message.body as? [Any], let kind = arr.first as? String else { return }
 
         switch kind {
+        case "marks":
+            // [marks, drawn, total, boxes, colCount, offTable]
+            let drawn = (arr.count > 1 ? (arr[1] as? NSNumber)?.intValue : nil) ?? -1
+            let total = (arr.count > 2 ? (arr[2] as? NSNumber)?.intValue : nil) ?? -1
+            let boxes = (arr.count > 3 ? (arr[3] as? NSNumber)?.intValue : nil) ?? -1
+            let cc = (arr.count > 4 ? (arr[4] as? NSNumber)?.intValue : nil) ?? -1
+            let off = (arr.count > 5 ? (arr[5] as? NSNumber)?.intValue : nil) ?? -1
+            tr("marks drawn=\(drawn)/\(total) boxes=\(boxes) cols=\(cc) offTable=\(off)")
+            return
         case "ready":
             // 等 fitView 的 setTimeout 链跑完再扫描，否则 bbox 可能还没定
             tr("onReady arg=\(arr.count > 1 ? String(describing: arr[1]) : "-")")

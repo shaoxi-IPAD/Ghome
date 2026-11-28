@@ -76,6 +76,9 @@ struct NoteResult {
     var t: Double = 0
     var predT: Double = 0
     var foundT: Double = 0
+    /// 谱面位置：小节号（1 起）+ 小节内拍位（1 起，四分音符为一拍）
+    var measure: Int = 0
+    var beat: Double = 0
 
     func dict() -> [String: Any] {
         return [
@@ -92,6 +95,8 @@ struct NoteResult {
             "t": t,
             "predT": predT,
             "foundT": foundT,
+            "measure": measure,
+            "beat": beat,
         ]
     }
 }
