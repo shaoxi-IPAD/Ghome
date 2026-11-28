@@ -1,0 +1,30 @@
+name: Probe runners
+
+on:
+  workflow_dispatch:
+
+jobs:
+  u2204:
+    runs-on: ubuntu-22.04
+    steps:
+      - run: echo "ubuntu-22.04 OK"; uname -a
+
+  m13:
+    runs-on: macos-13
+    steps:
+      - run: echo "macos-13 OK"; xcodebuild -version || true; uname -m
+
+  m14:
+    runs-on: macos-14
+    steps:
+      - run: echo "macos-14 OK"; xcodebuild -version || true; uname -m
+
+  m15:
+    runs-on: macos-15
+    steps:
+      - run: echo "macos-15 OK"; xcodebuild -version || true; uname -m
+
+  mlatest:
+    runs-on: macos-latest
+    steps:
+      - run: echo "macos-latest OK"; xcodebuild -version || true; uname -m
