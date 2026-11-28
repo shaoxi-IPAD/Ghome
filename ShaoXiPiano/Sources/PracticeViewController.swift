@@ -397,6 +397,13 @@ final class PracticeViewController: UIViewController, WKScriptMessageHandler {
             self.web.evaluateJavaScript("indexNoteBoxes()") { res, _ in
                 let n = (res as? NSNumber)?.intValue ?? 0
                 self.tr("indexNoteBoxes -> \(n) (want>=\(want) try \(self.pendingIndexTries))")
+                if self.pendingIndexTries == 0 {
+                    // 把 JS 侧的扫描诊断（走了哪条取坐标的路、多少空位）记下来，
+                    // 免得每次「高亮不出现」都要靠猜
+                    self.web.evaluateJavaScript("JSON.stringify(idxDiag)") { d, _ in
+                        self.tr("idxDiag \(d as? String ?? "-")")
+                    }
+                }
                 if n > self.noteBoxCount { self.noteBoxCount = n }
                 if n >= want {
                     self.pendingIndexTries = 0

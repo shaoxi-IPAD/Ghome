@@ -425,54 +425,101 @@ function hideCursor(){ if(cursor) try{cursor.hide();}catch(e){} }
    ＊ 索引口径与 markErrors 一致：第 k 项 = cursor 第 k 步 = App 的 noteIdx。
 =============================================================== */
 var noteBoxes = [];
+var idxDiag = {};
 var liveIdx = -1;
 
+/* 取一个 GraphicalNote 在 SVG 里的包围盒。
+   【踩过的坑】不能用 cursor.cursorElement —— 这个 OSMD 版本（1.x）里 cursorElement 是
+   那根「光标图片」（一个 <img>），不是音符元素。对 <img> 调 getBBox() 会抛异常，
+   于是每个位置都拿到 null，noteBoxes 里全是 null：黄色实时高亮和红标全都静默失效，
+   而日志里查不到任何错误。正解是 cursor.NotesUnderCursor() 拿 GraphicalNote，
+   再从它的 VexFlow 音符对象取坐标。 */
+function _vfBox(vf){
+  // 1) 优先 VexFlow 自己的包围盒（StaveNote.getBoundingBox，坐标已是 SVG 坐标）
+  try {
+    var bb = vf.getBoundingBox && vf.getBoundingBox();
+    if (bb) {
+      var x = (typeof bb.getX === 'function') ? bb.getX() : bb.x;
+      var y = (typeof bb.getY === 'function') ? bb.getY() : bb.y;
+      var w = (typeof bb.getW === 'function') ? bb.getW() : bb.w;
+      var h = (typeof bb.getH === 'function') ? bb.getH() : bb.h;
+      if (isFinite(x) && isFinite(y) && isFinite(w) && isFinite(h) && (w > 0 || h > 0))
+        return {x:x, y:y, w:w, h:h, m:'bbox'};
+    }
+  } catch(e){}
+  // 2) 退一步：用绝对 X + 各符头 Y 合成一个框
+  try {
+    var ax = vf.getAbsoluteX && vf.getAbsoluteX();
+    var ys = vf.getYs && vf.getYs();
+    if (isFinite(ax) && ys && ys.length) {
+      var lo = Math.min.apply(null, ys), hi = Math.max.apply(null, ys);
+      var sc = (vf.getStave && vf.getStave() && vf.getStave().getSpacingBetweenLines) ? vf.getStave().getSpacingBetweenLines() : 10;
+      return {x:ax - sc * 0.9, y:lo - sc * 1.2, w:sc * 2.2, h:(hi - lo) + sc * 2.4, m:'ys'};
+    }
+  } catch(e2){}
+  // 3) 最后兜底：按 DOM id 找元素
+  try {
+    var id = vf.getAttribute && vf.getAttribute('id');
+    if (id) {
+      var el = document.getElementById(id) || document.getElementById('vf-' + id);
+      if (el && el.getBBox) {
+        var b = el.getBBox();
+        if (b && (b.width > 0 || b.height > 0)) return {x:b.x, y:b.y, w:b.width, h:b.height, m:'dom'};
+      }
+    }
+  } catch(e3){}
+  return null;
+}
+
+function _unionBox(a, b){
+  if (!a) return b; if (!b) return a;
+  var x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
+  var r = Math.max(a.x + a.w, b.x + b.w), bt = Math.max(a.y + a.h, b.y + b.h);
+  return {x:x, y:y, w:r - x, h:bt - y, m:a.m};
+}
+
+/* 预扫描：每个「时间位置」一个框（同位置多声部/和弦合并成一个框），
+   索引口径 = App 的列号（buildColumns 按起始时刻分组），比按音符更稳。 */
 function indexNoteBoxes(){
   noteBoxes = [];
+  idxDiag = {steps:0, nulls:0, methods:{}, err:''};
   if (!osmd || !cursor) return 0;
   try {
     cursor.reset();
-    var guard = 30000;
-    var lastKey = null, sameStreak = 0;
+    // reset 之后光标停在谱面起点，先 next() 一次才到第一个音（与旧的索引口径一致）
+    var guard = 4000;
+    var saidEnd = false;
     while (guard-- > 0){
-      // 注意 1：reset() 后光标停在谱面起点（不是第一个音符），必须先 next() 一次，
-      //         这样 noteBoxes[k] 才与 markErrors 的 noteIdx=k 口径一致（都是「next 之后」取元素）。
-      // 注意 2：OSMD 的 cursor.next() 没有返回值（void），不能拿它判断是否到末尾——
-      //         早期版本写成 if(!moved) break，第一次就 break，导致 noteBoxes 恒为空、
-      //         黄色高亮静默失效。改为看 cursorElement 是否还存在。
-      try { cursor.next(); } catch(e3){ break; }
-      var ce = null;
-      try { ce = cursor.cursorElement; } catch(e){ ce = null; }
-      if (!ce) break;                        // 走到末尾
-      var rec = null;
-      try {
-        var bb = ce.getBBox();
-        if (bb && (bb.width > 0 || bb.height > 0)) {
-          rec = {x:bb.x, y:bb.y, w:bb.width, h:bb.height};
-        }
-      } catch(e2){}
-      noteBoxes.push(rec);
-      if (noteBoxes.length > 2000) break;    // 上限保护：绝不让预扫描失控
-      // 优先用 OSMD 自己的结束标志（next() 无返回值，只能靠 Iterator 判断）
-      var endReached = false;
-      try { endReached = !!(cursor.Iterator && cursor.Iterator.EndReached); } catch(e6){}
-      if (endReached) break;
-      // 兜底：若连续多次拿到同一位置，说明 next() 已经不再前进
-      var key = rec ? (rec.x + ',' + rec.y) : 'null';
-      if (key === lastKey) {
-        sameStreak++;
-        if (sameStreak >= 8) break;
+      try { cursor.next(); } catch(e3){ idxDiag.err = 'next:' + e3; break; }
+      var gns = null;
+      try { gns = cursor.NotesUnderCursor ? cursor.NotesUnderCursor() : null; } catch(e4){ gns = null; }
+      if (!gns || !gns.length) {
+        // 该位置没有音符（可能是休止/空拍），记 null 继续走
+        noteBoxes.push(null); idxDiag.nulls++;
       } else {
-        sameStreak = 0;
+        var box = null, got = 0;
+        for (var i = 0; i < gns.length; i++) {
+          var gn = gns[i];
+          var vf = null;
+          try { vf = (gn.vfnote && gn.vfnote[0]) ? gn.vfnote[0] : null; } catch(e5){ vf = null; }
+          var b = vf ? _vfBox(vf) : null;
+          if (b) { idxDiag.methods[b.m] = (idxDiag.methods[b.m] || 0) + 1; box = _unionBox(box, b); got++; }
+        }
+        if (box) { noteBoxes.push(box); } else { noteBoxes.push(null); idxDiag.nulls++; }
+        if (!got && box === null) { /* 记一次失败样本，便于诊断 */ }
       }
-      lastKey = key;
+      idxDiag.steps++;
+      try { if (cursor.Iterator && cursor.Iterator.EndReached) { saidEnd = true; break; } } catch(e7){}
+      if (noteBoxes.length > 2000) break;
     }
+    idxDiag.end = !!saidEnd;
     cursor.reset();
-    try { fitView(); } catch(e4){}
+    try { fitView(); } catch(e8){}
     return noteBoxes.length;
   } catch(e){
-    try { cursor.reset(); } catch(e5){}
-    return 0;
+    idxDiag.err = String(e);
+    try { cursor.reset(); } catch(e9){}
+    return noteBoxes.length;
   }
 }
 
