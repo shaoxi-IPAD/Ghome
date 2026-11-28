@@ -595,7 +595,7 @@ enum ScoreAnalyzer {
             // 8.3Hz，而 D2(73Hz) 的半音间隔只有 4.1Hz——相邻半音在频谱上根本分不开，
             // 期望音的泄漏必然点亮隔壁频点。实测 41 处「错音」里 29 处是 expP≤50 且
             // 竞争音只差 2~4 个半音，全属此类。低音区只对差距 ≥4 半音的外来音判错。
-            if expPitch < 50 && abs(bestLocalPitch - expPitch) <= 3 { return 0 }
+            if bestExpPitch < 50 && abs(bestLocalPitch - bestExpPitch) <= 3 { return 0 }
             return 1
         }
         return 0
