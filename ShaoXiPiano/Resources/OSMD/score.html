@@ -434,6 +434,29 @@ var liveIdx = -1;
    于是每个位置都拿到 null，noteBoxes 里全是 null：黄色实时高亮和红标全都静默失效，
    而日志里查不到任何错误。正解是 cursor.NotesUnderCursor() 拿 GraphicalNote，
    再从它的 VexFlow 音符对象取坐标。 */
+/* GraphicalNote -> SVG 用户坐标包围盒。
+   【最可靠的一条路】OSMD 内部长度单位是 10px：SVG 坐标 = 10 × PositionAndShape 的单位值。
+   光标自己就是这样定位的（osmd.min.js: style.left = 10*AbsolutePosition.x*zoom），
+   所以这里直接用 10× 换算，不依赖 VexFlow 的 DOM 结构。 */
+function _gnBox(gn){
+  try {
+    var ps = gn.PositionAndShape;
+    if (ps && ps.AbsolutePosition) {
+      var x = ps.AbsolutePosition.x * 10;
+      var y = ps.AbsolutePosition.y * 10;
+      var w = (ps.Size && isFinite(ps.Size.width)) ? ps.Size.width * 10 : 0;
+      var h = (ps.Size && isFinite(ps.Size.height)) ? ps.Size.height * 10 : 0;
+      if (isFinite(x) && isFinite(y) && (w > 0 || h > 0)) {
+        return {x:x, y:y, w:Math.max(w, 6), h:Math.max(h, 6), m:'ps'};
+      }
+    }
+  } catch(e){}
+  var vf = null;
+  try { vf = (gn.vfnote && gn.vfnote[0]) ? gn.vfnote[0] : null; } catch(e2){ vf = null; }
+  if (vf) return _vfBox(vf);
+  return null;
+}
+
 function _vfBox(vf){
   // 1) 优先 VexFlow 自己的包围盒（StaveNote.getBoundingBox，坐标已是 SVG 坐标）
   try {
@@ -497,16 +520,20 @@ function indexNoteBoxes(){
         // 该位置没有音符（可能是休止/空拍），记 null 继续走
         noteBoxes.push(null); idxDiag.nulls++;
       } else {
+        idxDiag.gnCount = (idxDiag.gnCount || 0) + gns.length;
         var box = null, got = 0;
         for (var i = 0; i < gns.length; i++) {
-          var gn = gns[i];
-          var vf = null;
-          try { vf = (gn.vfnote && gn.vfnote[0]) ? gn.vfnote[0] : null; } catch(e5){ vf = null; }
-          var b = vf ? _vfBox(vf) : null;
+          var b = _gnBox(gns[i]);
           if (b) { idxDiag.methods[b.m] = (idxDiag.methods[b.m] || 0) + 1; box = _unionBox(box, b); got++; }
         }
-        if (box) { noteBoxes.push(box); } else { noteBoxes.push(null); idxDiag.nulls++; }
-        if (!got && box === null) { /* 记一次失败样本，便于诊断 */ }
+        if (box) { noteBoxes.push(box); } else {
+          noteBoxes.push(null); idxDiag.nulls++;
+          if (!idxDiag.sample) {
+            // 抓一个失败样本的属性名，便于判断是哪层 API 不匹配
+            try { idxDiag.sample = Object.getOwnPropertyNames(gns[0]).slice(0, 24).join(','); } catch(e6){}
+            try { idxDiag.sampleCtor = gns[0].constructor && gns[0].constructor.name; } catch(e7){}
+          }
+        }
       }
       idxDiag.steps++;
       try { if (cursor.Iterator && cursor.Iterator.EndReached) { saidEnd = true; break; } } catch(e7){}
