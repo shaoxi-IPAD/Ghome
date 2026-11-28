@@ -239,7 +239,8 @@ target_common = [
     ("INFOPLIST_FILE", "ShaoXiPiano/Info.plist"),
     ("MARKETING_VERSION", "1.0"),
     ("PRODUCT_BUNDLE_IDENTIFIER", "com.xhnf.shaoxi.piano"),
-    ("PRODUCT_NAME", "$(TARGET_NAME)"),
+    # 注意：$(...) 必须加引号，否则旧式 plist 解析器会报 "missing semicolon"
+    ("PRODUCT_NAME", '"$(TARGET_NAME)"'),
     ("SWIFT_VERSION", "5.0"),
     ("TARGETED_DEVICE_FAMILY", '"1,2"'),
     ("IPHONEOS_DEPLOYMENT_TARGET", "12.0"),
