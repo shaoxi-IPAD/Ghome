@@ -417,11 +417,15 @@ function indexNoteBoxes(){
       } catch(e2){}
       noteBoxes.push(rec);
       if (noteBoxes.length > 2000) break;    // 上限保护：绝不让预扫描失控
+      // 优先用 OSMD 自己的结束标志（next() 无返回值，只能靠 Iterator 判断）
+      var endReached = false;
+      try { endReached = !!(cursor.Iterator && cursor.Iterator.EndReached); } catch(e6){}
+      if (endReached) break;
       // 兜底：若连续多次拿到同一位置，说明 next() 已经不再前进
       var key = rec ? (rec.x + ',' + rec.y) : 'null';
       if (key === lastKey) {
         sameStreak++;
-        if (sameStreak >= 3) break;
+        if (sameStreak >= 8) break;
       } else {
         sameStreak = 0;
       }

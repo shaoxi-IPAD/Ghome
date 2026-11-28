@@ -347,7 +347,7 @@ final class PracticeViewController: UIViewController, WKScriptMessageHandler {
         case "ready":
             // 等 fitView 的 setTimeout 链跑完再扫描，否则 bbox 可能还没定
             tr("onReady arg=\(arr.count > 1 ? String(describing: arr[1]) : "-")")
-            scheduleIndexBoxes(after: 0.35)
+            scheduleIndexBoxes(after: 1.0)
 
         case "live":
             guard arr.count >= 6 else { return }
@@ -376,17 +376,20 @@ final class PracticeViewController: UIViewController, WKScriptMessageHandler {
     private func scheduleIndexBoxes(after delay: Double) {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self = self else { return }
+            // 期望至少拿到「列数的 80%」：OSMD 光标按时间位置步进，和弦算一步，
+            // 所以长度应接近列数。拿不够说明这一轮扫描半途中止，值得再试。
+            let want = max(4, Int(Double(self.liveCols.count) * 0.8))
             self.web.evaluateJavaScript("indexNoteBoxes()") { res, _ in
                 let n = (res as? NSNumber)?.intValue ?? 0
-                self.tr("indexNoteBoxes -> \(n) (try \(self.pendingIndexTries))")
-                if n > 0 {
-                    self.noteBoxCount = n
+                self.tr("indexNoteBoxes -> \(n) (want>=\(want) try \(self.pendingIndexTries))")
+                if n > self.noteBoxCount { self.noteBoxCount = n }
+                if n >= want {
                     self.pendingIndexTries = 0
                     return
                 }
                 self.pendingIndexTries += 1
-                if self.pendingIndexTries <= 6 {
-                    self.scheduleIndexBoxes(after: 0.5)
+                if self.pendingIndexTries <= 10 {
+                    self.scheduleIndexBoxes(after: 0.8)
                 }
             }
         }
