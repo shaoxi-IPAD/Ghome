@@ -22,8 +22,8 @@ enum ScoreAnalyzer {
     private static let EARLY_LATE_SEC = 0.12
     // 真实声学下同曲不同列的能量差异比合成音频大得多（实测 iPad 拾音干净列在 0.5~1.6 波动），
     // 0.55/1.80 会把正常起伏误标成「太轻/太响」。放宽到 0.35/2.2，注入的 -14dB 仍能抓到。
-    private static let SOFT_RATIO = 0.35
-    private static let LOUD_RATIO = 2.20
+    private static let SOFT_RATIO = 0.30
+    private static let LOUD_RATIO = 3.00
     /// 起音能量低于邻域基线的这个比例时，认为不是真弹（多为残响假起音）→ 按漏处理
     private static let MISS_ENERGY_RATIO = 0.35
 
