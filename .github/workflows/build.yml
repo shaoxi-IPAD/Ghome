@@ -10,16 +10,25 @@ permissions:
 
 jobs:
   build:
-    # macos-14 = macOS 14 + Xcode 15.x，仍支持 iOS 12 部署目标
-    runs-on: macos-14
+    # 本账户可用运行器：macos-15 / macos-latest（macos-14 配置不受支持）
+    runs-on: macos-15
     timeout-minutes: 45
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Toolchain info
+      - name: Choose Xcode
         run: |
+          set -x
+          ls -d /Applications/Xcode*.app 2>/dev/null || true
+          for v in 16.4 16.3 16.2 16.1 16.0 15.4 15.3 15.2 15.1 15.0; do
+            if [ -d "/Applications/Xcode_$v.app" ]; then
+              sudo xcode-select -s "/Applications/Xcode_$v.app"
+              echo "SELECTED Xcode_$v"
+              break
+            fi
+          done
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
 
@@ -30,12 +39,9 @@ jobs:
           test -f ShaoXiPiano.xcodeproj/project.pbxproj
           test -f ShaoXiPiano/Info.plist
           test -f ShaoXiPiano/Sources/ScoreHtml.swift
-          echo "--- swift files ---"
-          ls ShaoXiPiano/Sources | wc -l
-          echo "--- songs ---"
-          ls ShaoXiPiano/Resources/Songs | wc -l
-          echo "--- osmd ---"
-          ls -la ShaoXiPiano/Resources/OSMD
+          echo "--- swift files ---"; ls ShaoXiPiano/Sources | wc -l
+          echo "--- songs ---"; ls ShaoXiPiano/Resources/Songs | wc -l
+          echo "--- osmd ---"; ls -la ShaoXiPiano/Resources/OSMD
 
       # 不加签名：越狱机用 AppSync Unified / 爱思助手「越狱安装」
       - name: Build (unsigned)
@@ -62,27 +68,34 @@ jobs:
           test -d "$APP" || { echo "app not found"; ls -R build | head -80; exit 1; }
           rm -rf build/Payload && mkdir -p build/Payload
           cp -R "$APP" build/Payload/
-          # Ad-hoc 签名，方便越狱机直接安装
           codesign -f -s - --deep build/Payload/ShaoXiPiano.app || true
           cd build
           zip -qry "ShaoXiPiano_unsigned.ipa" Payload
           ls -lh ShaoXiPiano_unsigned.ipa
-          echo "--- bundle info ---"
           /usr/libexec/PlistBuddy -c "Print :CFBundleDisplayName" Payload/ShaoXiPiano.app/Info.plist || true
           /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" Payload/ShaoXiPiano.app/Info.plist || true
           /usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" Payload/ShaoXiPiano.app/Info.plist || true
           cd ..
           md5 -q build/ShaoXiPiano_unsigned.ipa > build/ShaoXiPiano_unsigned.ipa.md5
 
-      # Windows 端无法直连 objects.githubusercontent.com 下载 artifact，
-      # 因此把 IPA 顺手放进 dist 分支，便于用 codeload 拉取。
-      - name: Publish IPA to dist branch
-        if: success()
+      - name: Collect diagnostics
+        if: always()
         run: |
-          set -e
-          IPA="build/ShaoXiPiano_unsigned.ipa"
-          SIZE=$(stat -f%z "$IPA")
-          echo "ipa size: $SIZE bytes"
+          {
+            echo "run=${GITHUB_RUN_NUMBER} commit=${GITHUB_SHA} at=$(date -u +%FT%TZ)"
+            echo "=== xcodebuild -version ==="; xcodebuild -version || true
+            echo "=== selected xcode ==="; xcode-select -p || true
+            echo "=== compile errors ==="
+            grep -nE "error:" build.log 2>/dev/null | head -120 || echo "(none)"
+          } > diagnostics.txt || true
+          wc -l diagnostics.txt build.log 2>/dev/null || true
+
+      # Windows 端无法下载 artifact（objects.githubusercontent.com 被拦），
+      # 因此把 IPA / 日志都放到 dist 分支，用 codeload 拉取。
+      - name: Publish to dist branch
+        if: always()
+        run: |
+          set +e
           SRC="$PWD"
           WORK=$(mktemp -d)
           cd "$WORK"
@@ -90,40 +103,33 @@ jobs:
           git config user.name  "shaoxi-builder"
           git config user.email "builder@local"
           git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git"
-          # 用孤儿分支，每次只保留一份 IPA，历史不膨胀
           git checkout -q --orphan dist
-          cp "$SRC/$IPA" ./ShaoXiPiano_unsigned.ipa
-          cp "$SRC/build/ShaoXiPiano_unsigned.ipa.md5" ./ || true
-          date -u +"%Y-%m-%dT%H:%M:%SZ" > BUILD_TIME.txt
-          echo "run: ${GITHUB_RUN_NUMBER}  commit: ${GITHUB_SHA}" > BUILD_INFO.txt
-          git add -A
-          git commit -qm "build ${GITHUB_RUN_NUMBER}: ShaoXiPiano_unsigned.ipa ($SIZE bytes)"
-          git push -f origin dist
-          echo "dist branch published"
 
-      - name: Upload IPA artifact
+          cp "$SRC/diagnostics.txt" ./ 2>/dev/null || true
+          if [ -f "$SRC/build.log" ]; then
+            tail -n 6000 "$SRC/build.log" > ./build.log
+          fi
+          if [ -f "$SRC/build/ShaoXiPiano_unsigned.ipa" ]; then
+            cp "$SRC/build/ShaoXiPiano_unsigned.ipa" ./
+            cp "$SRC/build/ShaoXiPiano_unsigned.ipa.md5" ./ 2>/dev/null || true
+            echo "BUILD=success" > STATUS.txt
+          else
+            echo "BUILD=failure" > STATUS.txt
+          fi
+          date -u +"%Y-%m-%dT%H:%M:%SZ" >> STATUS.txt
+          echo "run=${GITHUB_RUN_NUMBER}" >> STATUS.txt
+          echo "commit=${GITHUB_SHA}" >> STATUS.txt
+
+          git add -A
+          git commit -qm "build ${GITHUB_RUN_NUMBER}: ${GITHUB_SHA:0:8}" || true
+          git push -f origin dist
+          echo "dist published"
+
+      - name: Upload IPA artifact (optional)
         if: success()
         uses: actions/upload-artifact@v4
         with:
           name: ShaoxiPiano-IPA
-          path: |
-            build/ShaoXiPiano_unsigned.ipa
-            build/ShaoXiPiano_unsigned.ipa.md5
-          retention-days: 30
-
-      - name: Upload build log (always)
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-log
-          path: build.log
+          path: build/ShaoXiPiano_unsigned.ipa
           retention-days: 14
           if-no-files-found: ignore
-
-      - name: Print errors on failure
-        if: failure()
-        run: |
-          echo "=== last 120 lines of build log ==="
-          tail -n 120 build.log 2>/dev/null || true
-          echo "=== compile errors ==="
-          grep -nE "error:|warning: .*never used" build.log 2>/dev/null | head -60 || true
