@@ -136,7 +136,8 @@ enum ScoreMarkPayload {
     /// 从已序列化的 notes 字典构建（回看页 / 离线分析共用）
     static func build(notes: [[String: Any]], extras: [[String: Any]], total: Int) -> Out {
         var out = Out()
-        out.colCount = max(total, intOf(notes.last?["col"]) + 1)
+        let lastCol = notes.last.map { intOf($0["col"]) } ?? -1
+        out.colCount = max(total, lastCol + 1)
 
         // 同一列合并，取最严重
         var byCol: [Int: [String: Any]] = [:]
@@ -173,7 +174,7 @@ enum ScoreMarkPayload {
             let col = intOf(e["col"])
             if col < 0 { continue }
             let t = dblOf(e["t"])
-            let it = Item(col: col, type: "extra", measure: 0, beat: 0,
+            var it = Item(col: col, type: "extra", measure: 0, beat: 0,
                           expP: -1, locP: -1, dtMs: Int((t * 1000).rounded()),
                           title: "多弹", detail: "",
                           label: "", noteIdx: intOf(e["noteIdx"]))
@@ -183,7 +184,7 @@ enum ScoreMarkPayload {
         items.sort { a, b in a.col == b.col ? severity(a.type) > severity(b.type) : a.col < b.col }
 
         out.items = items
-        out.list = items.compactMap { it in
+        out.list = items.compactMap { (it: Item) -> [String: Any]? in
             guard it.type != "extra" else { return nil }
             return ["col": it.col, "type": it.type, "seq": it.col + 1,
                     "label": it.label, "idx": it.noteIdx]
