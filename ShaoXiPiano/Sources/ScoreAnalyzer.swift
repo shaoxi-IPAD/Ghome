@@ -388,6 +388,14 @@ enum ScoreAnalyzer {
             extraTimes.append(to)
         }
 
+        // ---- 抢拍二次判定（v3.2）----
+        // 全局对齐 A 会被「录音启动延迟 / 个别错位音」带偏，绝对 dt 并不可靠：
+        // 实测抢拍变体两处都记成 ok（dt=-144/-188ms 被 A 吸收）。
+        // 改用「相对全曲中位偏移」：低通量阈值重检起音（抢拍音可能被前音尾音掩蔽），
+        // 按期望音基频能量就近认领，取所有命中列偏移的中位数当零点。
+        // 小蜜蜂五场真机录音：抢拍 0/2 → 2/2，干净/错音/漏弹/拖拍 0 误报。
+        let timingFix = timingOverrides(pcm, cols, preds, status, onsetFloor: onsetFloor)
+
         // 逐列错因归类
         var results: [NoteResult] = []
         var nOk = 0, nWrong = 0, nMiss = 0, nSoft = 0, nLoud = 0, nEarly = 0, nLate = 0
@@ -451,13 +459,22 @@ enum ScoreAnalyzer {
             else if reallyHit && base > 0 && ratio > LOUD_RATIO { err = "loud"; nLoud += 1 }
             else { err = "ok"; nOk += 1 }
 
+            var finalErr = err
+            var finalDtMs = Int((dt * 1000.0).rounded())
+            if err == "ok", let fix = timingFix[ci] {
+                finalErr = fix.err
+                finalDtMs = fix.dtMs
+                if fix.err == "early" { nOk -= 1; nEarly += 1 }
+                else if fix.err == "late" { nOk -= 1; nLate += 1 }
+            }
+
             results.append(NoteResult(
                 pitchStatus: status[ci],
                 beatStatus: status[ci] == 2 ? 2 : 0,
                 col: ci,
                 noteIdx: cols[ci].noteIdx,
-                err: err,
-                dtMs: Int((dt * 1000.0).rounded()),
+                err: finalErr,
+                dtMs: finalDtMs,
                 rms: Int64(rmsA[ci]),
                 rmsRatio: (ratio * 100.0).rounded() / 100.0,
                 expP: expPA[ci],
@@ -491,6 +508,60 @@ enum ScoreAnalyzer {
             "early": nEarly, "late": nLate,
         ]
         return ScoreResult(notes: results, extras: extras, summary: sum)
+    }
+
+    /// 抢拍二次判定：用「相对全曲中位偏移」代替绝对对齐时间。
+    /// 返回被改写的列与错因。只判提前，不判拖拍（拖拍会被同音尾音抢走，宁可不报）。
+    private static func timingOverrides(_ pcm: [Int16], _ cols: [Col], _ preds: [Double],
+                                        _ status: [Int], onsetFloor: Double) -> [Int: (err: String, dtMs: Int)] {
+        let env = energyEnvelope(pcm)
+        let low = detectAllOnsets(env, absFloor: onsetFloor, fluxRatio: 0.04)
+        guard low.count >= 2 else { return [:] }
+
+        // 每个低阈值起音的「期望音基频能量 / 全谱中位」，用来挑出真正属于本列的起音。
+        let len = Int(DEFAULT_LEN * Double(SR))
+        var ratio = [[Double]](repeating: [Double](repeating: 0, count: MAX_MIDI - MIN_MIDI + 1),
+                               count: low.count)
+        for (j, o) in low.enumerated() {
+            var st = Int((o + DEFAULT_PRE) * Double(SR))
+            var en = st + len
+            if st < 0 { st = 0 }
+            if en > pcm.count { en = pcm.count }
+            guard en - st >= 512 else { continue }
+            var e = [Double](repeating: 0, count: MAX_MIDI - MIN_MIDI + 1)
+            for m in MIN_MIDI...MAX_MIDI { e[m - MIN_MIDI] = goertzelHann(pcm, st, en, midiFreq(m)) }
+            let med = median(e)
+            if med <= 0 { continue }
+            ratio[j] = e.map { $0 / max(med, 1e-9) }
+        }
+
+        var offsets = [Double?](repeating: nil, count: cols.count)
+        for ci in 0..<cols.count where status[ci] == 0 {
+            var bestD = 1e9
+            var bestT = 0.0
+            for j in 0..<low.count {
+                let d = abs(low[j] - preds[ci])
+                if d > 0.40 || d >= bestD { continue }
+                var fit = 0.0
+                for p in cols[ci].pitches where p >= MIN_MIDI && p <= MAX_MIDI {
+                    fit = max(fit, ratio[j][p - MIN_MIDI])
+                }
+                if fit > 60 { bestD = d; bestT = low[j] }
+            }
+            if bestD < 1e9 { offsets[ci] = bestT - preds[ci] }
+        }
+        let vals = offsets.compactMap { $0 }
+        guard vals.count >= 4 else { return [:] }
+        let center = median(vals)
+        var out: [Int: (err: String, dtMs: Int)] = [:]
+        for ci in 0..<cols.count {
+            guard let o = offsets[ci] else { continue }
+            let adj = o - center
+            if adj < -0.16 && adj > -0.40 {
+                out[ci] = (err: "early", dtMs: Int((adj * 1000.0).rounded()))
+            }
+        }
+        return out
     }
 
     // MARK: - 内部算法
@@ -547,7 +618,8 @@ enum ScoreAnalyzer {
         return env
     }
 
-    private static func detectAllOnsets(_ env: [Double], absFloor: Double) -> [Double] {
+    private static func detectAllOnsets(_ env: [Double], absFloor: Double,
+                                        fluxRatio: Double = 0.10) -> [Double] {
         let n = env.count
         if n < 3 { return [] }
         var flux = [Double](repeating: 0, count: n)
@@ -557,7 +629,7 @@ enum ScoreAnalyzer {
             flux[k] = d > 0 ? d : 0
             if flux[k] > mx { mx = flux[k] }
         }
-        let fthr = max(mx * 0.10, 1.0)
+        let fthr = max(mx * fluxRatio, 1.0)
         var cand: [(Double, Double)] = []
         for k in 1..<(n-1) {
             if flux[k] >= fthr && flux[k] >= flux[k-1] && flux[k] > flux[k+1] && env[k] > absFloor {
