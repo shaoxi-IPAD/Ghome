@@ -591,6 +591,11 @@ enum ScoreAnalyzer {
         // 改为「必须有外来音明显压过期望音」才判错——弹了别的音时那个音本身能量很高，
         // 仍会被抓到；期望音弱而外来音也不强，只说明低音区基频缺失，应判「在场」。
         if bestLocalPitch >= 0 && bestLocal > bestExp * 1.5 && bestLocal >= bg * ACCEPT_BG {
+            // 低音区还有一层物理限制：分析窗 0.12s、采样率 16kHz 时 Goertzel 频点间隔约
+            // 8.3Hz，而 D2(73Hz) 的半音间隔只有 4.1Hz——相邻半音在频谱上根本分不开，
+            // 期望音的泄漏必然点亮隔壁频点。实测 41 处「错音」里 29 处是 expP≤50 且
+            // 竞争音只差 2~4 个半音，全属此类。低音区只对差距 ≥4 半音的外来音判错。
+            if expPitch < 50 && abs(bestLocalPitch - expPitch) <= 3 { return 0 }
             return 1
         }
         return 0
