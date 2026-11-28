@@ -67,21 +67,23 @@ enum ScoreAnalyzer {
 
         var onsets = detectAllOnsets(env, absFloor: onsetFloor)
 
-        // 噪声门限：剔除能量过低的起音（首/尾强制保留以锚定端点）
-        if !onsets.isEmpty {
-            let origN = onsets.count
-            var keep: [Double] = []
-            for (i, o) in onsets.enumerated() {
-                if i == 0 || i == origN - 1 { keep.append(o); continue }
+        // 噪声门限：剔除能量过低的起音。
+        // 【修正】旧版无条件保留首/尾起音，理由是「用首尾锚定端点」。但真机上第一个「起音」
+        // 常常是录音启动的爆音或环境噪声，比真正的首音早 1~2s；它一旦被当成锚点，
+        // B 与所有 pred 全盘偏移（实测 run_003/007/012：前 3 列 rms 只有满量程的 2%，
+        // dt 从 +0.07 线性漂到 -0.20，漏音/多弹全乱）。现改为一律按能量过滤，
+        // 只有过滤后剩不下 2 个起音时才退回原集合，避免把整首都很弱的录音清空。
+        if onsets.count >= 3 {
+            let keep = onsets.filter { o -> Bool in
                 let f = Int(o * Double(SR) / Double(HOP))
                 var pk = 0.0
                 for d in -2...2 {
                     let fi = f + d
                     if fi >= 0 && fi < env.count && env[fi] > pk { pk = env[fi] }
                 }
-                if pk >= maxEnv * ONSET_NOISE_RATIO { keep.append(o) }
+                return pk >= maxEnv * ONSET_NOISE_RATIO
             }
-            onsets = keep
+            if keep.count >= 2 && keep.count < onsets.count { onsets = keep }
         }
 
         // 真实起音留底：后面「起音补全」会把合成 pred 混进 onsets，
@@ -100,30 +102,53 @@ enum ScoreAnalyzer {
             var bestHit = -1
             var bestCost = 1e18
             var bestB = 1.0
+            // 首音锚点不假定 onsets[0]：真机上它可能是没被噪声门限拦下的爆音。
+            // 取前几个起音各当一次锚点，谁让「命中列」最多就信谁。
+            let anchorPool = Array(onsets.prefix(4))
             for pass in 0..<2 {
                 let lo = pass == 0 ? TEMPO_MIN : max(TEMPO_MIN, bestB - 0.02)
                 let hi = pass == 0 ? TEMPO_MAX : min(TEMPO_MAX, bestB + 0.02)
                 let step = pass == 0 ? 0.01 : 0.001
                 var b = lo
                 while b <= hi + 1e-9 {
-                    let a0 = onsets[0] - b * cols[0].t
-                    var hit = 0
-                    var cost = 0.0
-                    for c in cols {
-                        let q = a0 + b * c.t
-                        var nd = 1e9
-                        for o in onsets where abs(o - q) < nd { nd = abs(o - q) }
-                        if nd <= HIT_TOL { hit += 1; cost += nd }
-                    }
-                    if hit > bestHit || (hit == bestHit && cost < bestCost) {
-                        bestHit = hit; bestCost = cost; bestB = b
+                    for anch in anchorPool {
+                        let a0 = anch - b * cols[0].t
+                        var hit = 0
+                        var cost = 0.0
+                        for c in cols {
+                            let q = a0 + b * c.t
+                            var nd = 1e9
+                            for o in onsets where abs(o - q) < nd { nd = abs(o - q) }
+                            if nd <= HIT_TOL { hit += 1; cost += nd }
+                        }
+                        if hit > bestHit || (hit == bestHit && cost < bestCost) {
+                            bestHit = hit; bestCost = cost; bestB = b
+                        }
                     }
                     b += step
                 }
             }
             B = clamp(bestB, TEMPO_MIN, TEMPO_MAX)
             var res: [Double] = []
-            let a0 = onsets[0] - B * cols[0].t
+            // 用「让命中列最多」的锚点重建 A（上面 while 里最后的 a0 不一定是最优锚点）
+            var bestA0 = onsets[0] - B * cols[0].t
+            var bestHit2 = -1
+            var bestCost2 = 1e18
+            for anch in Array(onsets.prefix(8)) {
+                let a0 = anch - B * cols[0].t
+                var hit = 0
+                var cost = 0.0
+                for c in cols {
+                    let q = a0 + B * c.t
+                    var nd = 1e9
+                    for o in onsets where abs(o - q) < nd { nd = abs(o - q) }
+                    if nd <= HIT_TOL { hit += 1; cost += nd }
+                }
+                if hit > bestHit2 || (hit == bestHit2 && cost < bestCost2) {
+                    bestHit2 = hit; bestCost2 = cost; bestA0 = a0
+                }
+            }
+            let a0 = bestA0
             for c in cols {
                 let q = a0 + B * c.t
                 var nd = 1e9
@@ -221,6 +246,10 @@ enum ScoreAnalyzer {
 
             var foundJ = -1
             var found: Double
+            // 「远距恢复」标记：整音被删掉时，前向搜索常在 1~4s 后找到同音高的音（小星星这类
+            // ABA 结构里几乎必然找到），把它当成「这一列弹了，只是晚了很多」→ 漏音被误报成
+            // 拖拍。恢复认领只用于音高判定，不得参与时值判定，也不算「真的弹了」。
+            var farRecover = false
             if nearJ != -1 {
                 found = onsets[nearJ]
                 foundJ = nearJ
@@ -239,6 +268,7 @@ enum ScoreAnalyzer {
                 }
                 if bj != -1 {
                     found = onsets[bj]; foundJ = bj; oi = bj + 1
+                    if onsets[bj] - pred > 0.25 { farRecover = true }
                 } else {
                     // 错音(近距) → WRONG；否则漏弹 MISS
                     var bj2 = -1, bd = 1e9
@@ -303,7 +333,7 @@ enum ScoreAnalyzer {
             expPA[ci] = dbg[0]
             locPA[ci] = dbg[1]
             rmsA[ci] = rmsV
-            consumed[ci] = (foundJ >= 0 && !isSynth[foundJ]) ? foundJ : -1
+            consumed[ci] = (foundJ >= 0 && !isSynth[foundJ] && !farRecover) ? foundJ : -1
         }
 
         // 音量基准：全曲中位数（多弹能量门限用）+ 音高邻域中位数（逐列音量判定用）
