@@ -397,24 +397,35 @@ function indexNoteBoxes(){
   try {
     cursor.reset();
     var guard = 30000;
+    var lastKey = null, sameStreak = 0;
     while (guard-- > 0){
-      // 注意：reset() 后光标停在谱面起点（不是第一个音符），必须先进到第 1 个音，
-      // 这样 noteBoxes[k] 才与 markErrors 的 noteIdx=k 口径一致（两者都是「next 之后」取元素）。
-      var moved = false;
-      try { moved = cursor.next(); } catch(e3){ break; }
-      if (!moved) break;
+      // 注意 1：reset() 后光标停在谱面起点（不是第一个音符），必须先 next() 一次，
+      //         这样 noteBoxes[k] 才与 markErrors 的 noteIdx=k 口径一致（都是「next 之后」取元素）。
+      // 注意 2：OSMD 的 cursor.next() 没有返回值（void），不能拿它判断是否到末尾——
+      //         早期版本写成 if(!moved) break，第一次就 break，导致 noteBoxes 恒为空、
+      //         黄色高亮静默失效。改为看 cursorElement 是否还存在。
+      try { cursor.next(); } catch(e3){ break; }
       var ce = null;
       try { ce = cursor.cursorElement; } catch(e){ ce = null; }
+      if (!ce) break;                        // 走到末尾
       var rec = null;
-      if (ce){
-        try {
-          var bb = ce.getBBox();
-          if (bb && (bb.width > 0 || bb.height > 0)) {
-            rec = {x:bb.x, y:bb.y, w:bb.width, h:bb.height};
-          }
-        } catch(e2){}
-      }
+      try {
+        var bb = ce.getBBox();
+        if (bb && (bb.width > 0 || bb.height > 0)) {
+          rec = {x:bb.x, y:bb.y, w:bb.width, h:bb.height};
+        }
+      } catch(e2){}
       noteBoxes.push(rec);
+      if (noteBoxes.length > 2000) break;    // 上限保护：绝不让预扫描失控
+      // 兜底：若连续多次拿到同一位置，说明 next() 已经不再前进
+      var key = rec ? (rec.x + ',' + rec.y) : 'null';
+      if (key === lastKey) {
+        sameStreak++;
+        if (sameStreak >= 3) break;
+      } else {
+        sameStreak = 0;
+      }
+      lastKey = key;
     }
     cursor.reset();
     try { fitView(); } catch(e4){}

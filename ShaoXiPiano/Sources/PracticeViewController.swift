@@ -229,8 +229,13 @@ final class PracticeViewController: UIViewController, WKScriptMessageHandler {
             txt += "# 时间\t音符索引\tbbox左上\t宽x高\t预扫描长度\n"
             txt += liveLog.joined(separator: "\n")
             if !liveLog.isEmpty { txt += "\n" }
-            try? txt.data(using: .utf8)?
-                .write(to: runDir.appendingPathComponent("last_live.txt"), options: .atomic)
+            let url = runDir.appendingPathComponent("last_live.txt")
+            do {
+                try txt.data(using: .utf8)?.write(to: url, options: .atomic)
+                tr("write live ok \(txt.count) bytes")
+            } catch {
+                tr("write live FAIL \(error.localizedDescription)")
+            }
         }
         liveStart = nil
         tr("finish pcm=\(pcm.count) live=\(liveLog.count) boxes=\(noteBoxCount)")
