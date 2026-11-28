@@ -19,11 +19,18 @@ enum ScoreAnalyzer {
     private static let ACCEPT_BG = 2.0
     private static let ONSET_COMPLETE_TOL = 0.12
     private static let ONSET_NOISE_RATIO = 0.10
-    private static let EARLY_LATE_SEC = 0.12
+    // 抢拍/拖拍容差。起音检测窗口 DEFAULT_LEN 本身就是 0.12s（时域分辨率的一半），
+    // 阈值取 0.12 等于卡在半个窗口上：8 首实测干净演奏的 early/late 误报 17 处里有 16 处
+    // 落在 0.124~0.162s，全是刚过线。放宽到 0.18s（1.5 个窗口）后仅剩 1 处（0.291s）。
+    private static let EARLY_LATE_SEC = 0.18
     // 真实声学下同曲不同列的能量差异比合成音频大得多（实测 iPad 拾音干净列在 0.5~1.6 波动），
-    // 0.55/1.80 会把正常起伏误标成「太轻/太响」。放宽到 0.35/2.2，注入的 -14dB 仍能抓到。
-    private static let SOFT_RATIO = 0.30
-    private static let LOUD_RATIO = 3.00
+    // 0.55/1.80 会把正常起伏误标成「太轻/太响」。
+    // v2.0：8 首代表性曲目（890 列）实测，ok 列 ratio 的中位数在所有音区都是 1.00 —— 说明基准
+    // 模型本身没有系统偏差；问题在离散度：72~77（C5~F5）组 p90=2.15，其它音区只有 1.1~1.5。
+    // 固定 3.00 倍正好切在正常波动尾部，28 处 loud 误报全部落在 3.07~7.50，且高音区占九成。
+    // 放宽到 4.00/0.25：误报 loud 28→9、soft 10→6；真实「砸琴键/几乎没碰」远超此区间仍能抓到。
+    private static let SOFT_RATIO = 0.25
+    private static let LOUD_RATIO = 4.00
     /// 起音能量低于邻域基线的这个比例时，认为不是真弹（多为残响假起音）→ 按漏处理
     private static let MISS_ENERGY_RATIO = 0.35
 
