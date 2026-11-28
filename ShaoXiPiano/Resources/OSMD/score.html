@@ -492,6 +492,12 @@ function highlightLive(idx){
     g.appendChild(r);
 
     ensureVisible({x: bb.x - pad, y: bb.y - pad, w: bb.w + pad * 2, h: bb.h + pad * 2});
+    // 回传实际画出的位置，供诊断核对「高亮确实落在谱面上」
+    try {
+      if (window.iosBridge && iosBridge.liveLog)
+        iosBridge.liveLog(idx, Math.round(bb.x), Math.round(bb.y),
+                          Math.round(bb.w), Math.round(bb.h), noteBoxes.length);
+    } catch(e){}
     return 1;
   } catch(e){ return 0; }
 }
