@@ -179,7 +179,13 @@ final class PracticeViewController: UIViewController, WKScriptMessageHandler {
                 let sum = r.summary
                 let ok = sum["ok"] as? Int ?? 0
                 let tot = sum["total"] as? Int ?? 0
-                self.statusLv.text = "打分完成：命中 \(ok)/\(tot)"
+                let wr = sum["wrong"] as? Int ?? 0
+                let ms = sum["miss"] as? Int ?? 0
+                let ex = sum["extra"] as? Int ?? 0
+                self.statusLv.text = "命中 \(ok)/\(tot)　错音 \(wr)　漏音 \(ms)　多弹 \(ex)"
+                // 诊断物料落盘（Documents/Diag/），便于导出复核
+                Diag.dump(song: self.song, parsed: ps, bpm: AppSettings.shared.defaultBpm,
+                          pcm: pcm, result: r)
                 // 五线谱红标（留档，返回本页仍可见）
                 self.markErrors(r)
                 // 录音落盘，供报告页「回听」

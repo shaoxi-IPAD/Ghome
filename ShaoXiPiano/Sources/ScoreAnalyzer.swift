@@ -213,7 +213,10 @@ enum ScoreAnalyzer {
                 rms: Int64(rmsA[ci]),
                 rmsRatio: (ratio * 100.0).rounded() / 100.0,
                 expP: expPA[ci],
-                locP: locPA[ci]
+                locP: locPA[ci],
+                t: cols[ci].t,
+                predT: predA[ci],
+                foundT: foundA[ci]
             ))
         }
 

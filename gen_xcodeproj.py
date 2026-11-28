@@ -1,31 +1,32 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """生成 Xcode 工程文件 project.pbxproj（纯文本，避免手写 UUID 出错）"""
-import os, uuid
+import os, hashlib
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PB = os.path.join(ROOT, "ShaoXiPiano.xcodeproj", "project.pbxproj")
 
 SOURCES = sorted(f for f in os.listdir(os.path.join(ROOT, "ShaoXiPiano", "Sources")) if f.endswith(".swift"))
 
-def uid():
-    return uuid.uuid4().hex[:24].upper()
+def uid(key):
+    """确定性 UUID：同样的 key 永远得到同样的 24 位十六进制，避免每次重生成都整体漂移"""
+    return hashlib.md5(("ghome:" + str(key)).encode()).hexdigest()[:24].upper()
 
 ids = {}
 for f in SOURCES + ["ShaoXiPiano.app", "catalog.json"]:
-    ids[f] = uid()
+    ids[f] = uid("file:" + f)
 for k in ["project", "mainGroup", "srcGroup", "resGroup", "productsGroup",
           "sourcesPhase", "resourcesPhase", "frameworksPhase", "appTarget",
           "projCfgList", "targetCfgList", "debugProj", "releaseProj",
           "debugTarget", "releaseTarget", "xconfig22", "SongResources",
           "Assets", "LaunchScreen"]:
-    ids[k] = uid()
+    ids[k] = uid("obj:" + k)
 
 # build files
 bf = {}
 for f in SOURCES:
-    bf[f] = uid()
-bf["catalog.json"] = uid()
+    bf[f] = uid("bf:" + f)
+bf["catalog.json"] = uid("bf:catalog.json")
 
 L = []
 a = L.append
@@ -41,14 +42,14 @@ a("\tobjects = {")
 a("\n/* Begin PBXBuildFile section */")
 for f in SOURCES:
     a(f"\t\t{bf[f]} /* {f} in Sources */ = {{isa = PBXBuildFile; fileRef = {ids[f]} /* {f} */; }};")
-songsBF = uid()
-osmdBF = uid()
-osmdRef = uid()
+songsBF = uid("bf:SongResources")
+osmdBF = uid("bf:OSMD")
+osmdRef = uid("file:OSMD")
 songsRef = ids["SongResources"]
 a(f"\t\t{songsBF} /* Songs in Resources */ = {{isa = PBXBuildFile; fileRef = {songsRef} /* Songs */; }};")
 a(f"\t\t{osmdBF} /* OSMD in Resources */ = {{isa = PBXBuildFile; fileRef = {osmdRef} /* OSMD */; }};")
-assetsBF = uid()
-launchBF = uid()
+assetsBF = uid("bf:Assets")
+launchBF = uid("bf:LaunchScreen")
 a(f"\t\t{assetsBF} /* Assets.xcassets in Resources */ = {{isa = PBXBuildFile; fileRef = {ids['Assets']} /* Assets.xcassets */; }};")
 a(f"\t\t{launchBF} /* LaunchScreen.storyboard in Resources */ = {{isa = PBXBuildFile; fileRef = {ids['LaunchScreen']} /* LaunchScreen.storyboard */; }};")
 a("\t/* End PBXBuildFile section */")
@@ -235,9 +236,9 @@ cfg_block(ids['releaseProj'], "Release", False, [
 target_common = [
     ("ASSETCATALOG_COMPILER_APPICON_NAME", "AppIcon"),
     ("CODE_SIGN_STYLE", "Automatic"),
-    ("CURRENT_PROJECT_VERSION", "1"),
+    ("CURRENT_PROJECT_VERSION", "2"),
     ("INFOPLIST_FILE", "ShaoXiPiano/Info.plist"),
-    ("MARKETING_VERSION", "1.0"),
+    ("MARKETING_VERSION", "1.1"),
     ("PRODUCT_BUNDLE_IDENTIFIER", "com.xhnf.shaoxi.piano"),
     # 注意：$(...) 必须加引号，否则旧式 plist 解析器会报 "missing semicolon"
     ("PRODUCT_NAME", '"$(TARGET_NAME)"'),

@@ -72,6 +72,10 @@ struct NoteResult {
     var rmsRatio: Double = 1.0
     var expP: Int = -1
     var locP: Int = -1
+    // 诊断附加：谱面时刻 / 预测时刻 / 实际认领起音时刻（秒）
+    var t: Double = 0
+    var predT: Double = 0
+    var foundT: Double = 0
 
     func dict() -> [String: Any] {
         return [
@@ -85,6 +89,9 @@ struct NoteResult {
             "rmsRatio": rmsRatio,
             "expP": expP,
             "locP": locP,
+            "t": t,
+            "predT": predT,
+            "foundT": foundT,
         ]
     }
 }

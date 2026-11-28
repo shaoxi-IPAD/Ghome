@@ -7,48 +7,50 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
-		24F71C43D3BC4DF6B33F3E98 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7F1F5D65A07345CC87CDE1F9 /* AppDelegate.swift */; };
-		680A18C4D4A342D1AB4828D3 /* AudioRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7D79ABEEAAAE4261A9108ECB /* AudioRecorder.swift */; };
-		78554ACB1BEF43259E7B3AF0 /* BasicViewControllers.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9B4180B2552E435DBEEE6D0D /* BasicViewControllers.swift */; };
-		2B250D08406E4FFF878824EA /* Catalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3C4F92E138BB4A6B988AEBD7 /* Catalog.swift */; };
-		A0D9EE7B3EA64B2F947A0C8C /* MidiParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = C2B677D62698481A95EDD808 /* MidiParser.swift */; };
-		ACB9D9E3B5D44C4095933E2B /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F94B9D06E8541B2890A579B /* Models.swift */; };
-		5D2E1DF19A72495B816ECC0E /* PracticeViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = C12C39DBD0944E348D3F2C7B /* PracticeViewController.swift */; };
-		7F2CE92B3D68421E8BDDEBB5 /* ReportViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EC5BFA8DDA34B459476AF10 /* ReportViewController.swift */; };
-		2021D1E051D94B179309E8B2 /* ReviewViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = E718A888540C4460A28D3B93 /* ReviewViewController.swift */; };
-		1B0EEEAC30554FB9AAB152C9 /* ScoreAnalyzer.swift in Sources */ = {isa = PBXBuildFile; fileRef = CCCED117863E4B85A0EA2733 /* ScoreAnalyzer.swift */; };
-		9BF6F15EC95047EBAC61E47E /* ScoreHtml.swift in Sources */ = {isa = PBXBuildFile; fileRef = A667A07D6CDA4D7B9B638CC3 /* ScoreHtml.swift */; };
-		3E293233AF1045148A3ECD76 /* ScoreStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 282E10AE85964CFF9200719C /* ScoreStore.swift */; };
-		6D6BA31045D349B08B5868E8 /* ScoreXml.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E80419F2A2146E3A68F6867 /* ScoreXml.swift */; };
-		5FF1FC10354B4E5982A46BFE /* Songs in Resources */ = {isa = PBXBuildFile; fileRef = A299A87353CF455D90330BF6 /* Songs */; };
-		A03EC8EA28944D8EBE4407AA /* OSMD in Resources */ = {isa = PBXBuildFile; fileRef = DF92960988F844E29478BFB3 /* OSMD */; };
-		6F2836A3E7D14F7EAE93F742 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A4A58609570E41609B973887 /* Assets.xcassets */; };
-		AE2048977AD14CEF883A82AF /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 907EFD062B944B189A721D8E /* LaunchScreen.storyboard */; };
+		725B00C612DFAFBA3EB2D42E /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4ADD5C2E1825DD6E988FC31 /* AppDelegate.swift */; };
+		6DA5043A8A500239A83A7D1F /* AudioRecorder.swift in Sources */ = {isa = PBXBuildFile; fileRef = C7B41190CB734A332CCB8494 /* AudioRecorder.swift */; };
+		6A07039DB3806F6643BA78F3 /* BasicViewControllers.swift in Sources */ = {isa = PBXBuildFile; fileRef = B1257F655F0A73635F83642E /* BasicViewControllers.swift */; };
+		A15105406B09281AD9B2C4AA /* Catalog.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1BB25BD3B123C441A645430F /* Catalog.swift */; };
+		970D0738C0E3A349E256143D /* Diag.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4E965A125D5464152A15A5C4 /* Diag.swift */; };
+		D6DEA12CBA3BF1407F9467C9 /* MidiParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A0D77978884ACF60FD0966E /* MidiParser.swift */; };
+		BF1926CBB6FB66A8754835BC /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 222170F2128B86CFA9F3232A /* Models.swift */; };
+		B67F0F60533DD1F13839F99E /* PracticeViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1CD08DBAD84AF5DD9065D3E3 /* PracticeViewController.swift */; };
+		B30E2CD9C19B4D2D9FD17BDA /* ReportViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70677EB8F61CF380101A80A8 /* ReportViewController.swift */; };
+		A31897669A28F995FE943491 /* ReviewViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 193680CA4F587E95FB5F39FB /* ReviewViewController.swift */; };
+		B6F500AC6B688E4F8CF8E113 /* ScoreAnalyzer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09A1C12EA71D24D05F62EE4F /* ScoreAnalyzer.swift */; };
+		89B7C7DA6B3A50C3B6E99D7E /* ScoreHtml.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0857E5332BD3D4443EDA3B71 /* ScoreHtml.swift */; };
+		F2024362DE8A0841D0FAD2AE /* ScoreStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 909A8B63C1E06B56CAA82296 /* ScoreStore.swift */; };
+		0FDD16A460519217B673D9A6 /* ScoreXml.swift in Sources */ = {isa = PBXBuildFile; fileRef = BBE7F56092AB5DAF1C3015DA /* ScoreXml.swift */; };
+		3E61368FA10042B85B84E171 /* Songs in Resources */ = {isa = PBXBuildFile; fileRef = BA1DDFD87E2CE174944997FF /* Songs */; };
+		B1BBBD18360C5F2D6B6F2B67 /* OSMD in Resources */ = {isa = PBXBuildFile; fileRef = 5489DE951DE887B71CE43A91 /* OSMD */; };
+		45361235B7E9FAD434540590 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = 78E58C4BEE541642AA5B3E02 /* Assets.xcassets */; };
+		709787B9F89DA5F7C2D5FDEB /* LaunchScreen.storyboard in Resources */ = {isa = PBXBuildFile; fileRef = 8EEBD5C8D4AF834C32F1EED0 /* LaunchScreen.storyboard */; };
 	/* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
-		7F1F5D65A07345CC87CDE1F9 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
-		7D79ABEEAAAE4261A9108ECB /* AudioRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioRecorder.swift; sourceTree = "<group>"; };
-		9B4180B2552E435DBEEE6D0D /* BasicViewControllers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BasicViewControllers.swift; sourceTree = "<group>"; };
-		3C4F92E138BB4A6B988AEBD7 /* Catalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Catalog.swift; sourceTree = "<group>"; };
-		C2B677D62698481A95EDD808 /* MidiParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MidiParser.swift; sourceTree = "<group>"; };
-		2F94B9D06E8541B2890A579B /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
-		C12C39DBD0944E348D3F2C7B /* PracticeViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PracticeViewController.swift; sourceTree = "<group>"; };
-		5EC5BFA8DDA34B459476AF10 /* ReportViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportViewController.swift; sourceTree = "<group>"; };
-		E718A888540C4460A28D3B93 /* ReviewViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewViewController.swift; sourceTree = "<group>"; };
-		CCCED117863E4B85A0EA2733 /* ScoreAnalyzer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScoreAnalyzer.swift; sourceTree = "<group>"; };
-		A667A07D6CDA4D7B9B638CC3 /* ScoreHtml.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScoreHtml.swift; sourceTree = "<group>"; };
-		282E10AE85964CFF9200719C /* ScoreStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScoreStore.swift; sourceTree = "<group>"; };
-		9E80419F2A2146E3A68F6867 /* ScoreXml.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScoreXml.swift; sourceTree = "<group>"; };
-		DF92960988F844E29478BFB3 /* OSMD */ = {isa = PBXFileReference; lastKnownFileType = folder; path = OSMD; sourceTree = "<group>"; };
-		A299A87353CF455D90330BF6 /* Songs */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Songs; path = ShaoXiPiano/Resources/Songs; sourceTree = SOURCE_ROOT; };
-		A4A58609570E41609B973887 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = Assets.xcassets; path = ShaoXiPiano/Assets.xcassets; sourceTree = SOURCE_ROOT; };
-		907EFD062B944B189A721D8E /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = LaunchScreen.storyboard; path = ShaoXiPiano/LaunchScreen.storyboard; sourceTree = SOURCE_ROOT; };
-		022F6198CA65459D947FE8DC /* ShaoXiPiano.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ShaoXiPiano.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		D4ADD5C2E1825DD6E988FC31 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
+		C7B41190CB734A332CCB8494 /* AudioRecorder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioRecorder.swift; sourceTree = "<group>"; };
+		B1257F655F0A73635F83642E /* BasicViewControllers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BasicViewControllers.swift; sourceTree = "<group>"; };
+		1BB25BD3B123C441A645430F /* Catalog.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Catalog.swift; sourceTree = "<group>"; };
+		4E965A125D5464152A15A5C4 /* Diag.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Diag.swift; sourceTree = "<group>"; };
+		3A0D77978884ACF60FD0966E /* MidiParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MidiParser.swift; sourceTree = "<group>"; };
+		222170F2128B86CFA9F3232A /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		1CD08DBAD84AF5DD9065D3E3 /* PracticeViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PracticeViewController.swift; sourceTree = "<group>"; };
+		70677EB8F61CF380101A80A8 /* ReportViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportViewController.swift; sourceTree = "<group>"; };
+		193680CA4F587E95FB5F39FB /* ReviewViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewViewController.swift; sourceTree = "<group>"; };
+		09A1C12EA71D24D05F62EE4F /* ScoreAnalyzer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScoreAnalyzer.swift; sourceTree = "<group>"; };
+		0857E5332BD3D4443EDA3B71 /* ScoreHtml.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScoreHtml.swift; sourceTree = "<group>"; };
+		909A8B63C1E06B56CAA82296 /* ScoreStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScoreStore.swift; sourceTree = "<group>"; };
+		BBE7F56092AB5DAF1C3015DA /* ScoreXml.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScoreXml.swift; sourceTree = "<group>"; };
+		5489DE951DE887B71CE43A91 /* OSMD */ = {isa = PBXFileReference; lastKnownFileType = folder; path = OSMD; sourceTree = "<group>"; };
+		BA1DDFD87E2CE174944997FF /* Songs */ = {isa = PBXFileReference; lastKnownFileType = folder; name = Songs; path = ShaoXiPiano/Resources/Songs; sourceTree = SOURCE_ROOT; };
+		78E58C4BEE541642AA5B3E02 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = Assets.xcassets; path = ShaoXiPiano/Assets.xcassets; sourceTree = SOURCE_ROOT; };
+		8EEBD5C8D4AF834C32F1EED0 /* LaunchScreen.storyboard */ = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = LaunchScreen.storyboard; path = ShaoXiPiano/LaunchScreen.storyboard; sourceTree = SOURCE_ROOT; };
+		0E7DC6FFC7A066EB572A4F4E /* ShaoXiPiano.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = ShaoXiPiano.app; sourceTree = BUILT_PRODUCTS_DIR; };
 	/* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
-		9FFBC92A546D4D119ADA86EF /* Frameworks */ = {
+		62B9EDDFA982F8B86CE4B643 /* Frameworks */ = {
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
@@ -58,50 +60,51 @@
 	/* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
-		C2FD55B1685C4BEB9CDD25B4 = {
+		70D9C3501A9112EA0C0490F1 = {
 			isa = PBXGroup;
 			children = (
-				C9EDD82224EB4E25BFD6C86E /* Sources */,
-				A75D185C118748FEBC8F038B /* Resources */,
-				DCBCAF2336C548A78B287B82 /* Products */,
+				A81D91ADD742121AD46FA5F2 /* Sources */,
+				C89BFDD1CEB89A978C05812F /* Resources */,
+				B93A92999BBD12B8D4D37827 /* Products */,
 			);
 			sourceTree = "<group>";
 		};
-		C9EDD82224EB4E25BFD6C86E /* Sources */ = {
+		A81D91ADD742121AD46FA5F2 /* Sources */ = {
 			isa = PBXGroup;
 			children = (
-				7F1F5D65A07345CC87CDE1F9 /* AppDelegate.swift */,
-				7D79ABEEAAAE4261A9108ECB /* AudioRecorder.swift */,
-				9B4180B2552E435DBEEE6D0D /* BasicViewControllers.swift */,
-				3C4F92E138BB4A6B988AEBD7 /* Catalog.swift */,
-				C2B677D62698481A95EDD808 /* MidiParser.swift */,
-				2F94B9D06E8541B2890A579B /* Models.swift */,
-				C12C39DBD0944E348D3F2C7B /* PracticeViewController.swift */,
-				5EC5BFA8DDA34B459476AF10 /* ReportViewController.swift */,
-				E718A888540C4460A28D3B93 /* ReviewViewController.swift */,
-				CCCED117863E4B85A0EA2733 /* ScoreAnalyzer.swift */,
-				A667A07D6CDA4D7B9B638CC3 /* ScoreHtml.swift */,
-				282E10AE85964CFF9200719C /* ScoreStore.swift */,
-				9E80419F2A2146E3A68F6867 /* ScoreXml.swift */,
+				D4ADD5C2E1825DD6E988FC31 /* AppDelegate.swift */,
+				C7B41190CB734A332CCB8494 /* AudioRecorder.swift */,
+				B1257F655F0A73635F83642E /* BasicViewControllers.swift */,
+				1BB25BD3B123C441A645430F /* Catalog.swift */,
+				4E965A125D5464152A15A5C4 /* Diag.swift */,
+				3A0D77978884ACF60FD0966E /* MidiParser.swift */,
+				222170F2128B86CFA9F3232A /* Models.swift */,
+				1CD08DBAD84AF5DD9065D3E3 /* PracticeViewController.swift */,
+				70677EB8F61CF380101A80A8 /* ReportViewController.swift */,
+				193680CA4F587E95FB5F39FB /* ReviewViewController.swift */,
+				09A1C12EA71D24D05F62EE4F /* ScoreAnalyzer.swift */,
+				0857E5332BD3D4443EDA3B71 /* ScoreHtml.swift */,
+				909A8B63C1E06B56CAA82296 /* ScoreStore.swift */,
+				BBE7F56092AB5DAF1C3015DA /* ScoreXml.swift */,
 			);
 			path = ShaoXiPiano/Sources;
 			sourceTree = SOURCE_ROOT;
 		};
-		A75D185C118748FEBC8F038B /* Resources */ = {
+		C89BFDD1CEB89A978C05812F /* Resources */ = {
 			isa = PBXGroup;
 			children = (
-				A299A87353CF455D90330BF6 /* Songs */,
-				DF92960988F844E29478BFB3 /* OSMD */,
-				A4A58609570E41609B973887 /* Assets.xcassets */,
-				907EFD062B944B189A721D8E /* LaunchScreen.storyboard */,
+				BA1DDFD87E2CE174944997FF /* Songs */,
+				5489DE951DE887B71CE43A91 /* OSMD */,
+				78E58C4BEE541642AA5B3E02 /* Assets.xcassets */,
+				8EEBD5C8D4AF834C32F1EED0 /* LaunchScreen.storyboard */,
 			);
 			path = ShaoXiPiano/Resources;
 			sourceTree = SOURCE_ROOT;
 		};
-		DCBCAF2336C548A78B287B82 /* Products */ = {
+		B93A92999BBD12B8D4D37827 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				022F6198CA65459D947FE8DC /* ShaoXiPiano.app */,
+				0E7DC6FFC7A066EB572A4F4E /* ShaoXiPiano.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -109,13 +112,13 @@
 	/* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		BE73485113C94E819FA409F1 /* ShaoXiPiano */ = {
+		DF5FCE63FACF4FEC6C161E40 /* ShaoXiPiano */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 5F925650FA1D4344A32E0CD7 /* Build configuration list for PBXNativeTarget "ShaoXiPiano" */;
+			buildConfigurationList = C5312CEBECB859E835E84895 /* Build configuration list for PBXNativeTarget "ShaoXiPiano" */;
 			buildPhases = (
-				C4CB047E856646BBBDEF41B6 /* Sources */,
-				9FFBC92A546D4D119ADA86EF /* Frameworks */,
-				A88AF540B3CA40D4892153FD /* Resources */,
+				F3549B4DA7C480393C64044A /* Sources */,
+				62B9EDDFA982F8B86CE4B643 /* Frameworks */,
+				B62DFD55ACDD6ECBC7778E1C /* Resources */,
 			);
 			buildRules = (
 			);
@@ -123,24 +126,24 @@
 			);
 			name = ShaoXiPiano;
 			productName = ShaoXiPiano;
-			productReference = 022F6198CA65459D947FE8DC /* ShaoXiPiano.app */;
+			productReference = 0E7DC6FFC7A066EB572A4F4E /* ShaoXiPiano.app */;
 			productType = "com.apple.product-type.application";
 		};
 	/* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
-		D69CCBF2DC3B41948DCFACFD /* Project object */ = {
+		18946E7BAA77C3B5BE96F4AA /* Project object */ = {
 			isa = PBXProject;
 			attributes = {
 				BuildIndependentTargetsInParallel = 1;
 				LastUpgradeCheck = 1400;
 				TargetAttributes = {
-					BE73485113C94E819FA409F1 = {
+					DF5FCE63FACF4FEC6C161E40 = {
 						CreatedOnToolsVersion = 14.0;
 					};
 				};
 			};
-			buildConfigurationList = 50E2DC12D9B3454F94B1605F /* Build configuration list for PBXProject "ShaoXiPiano" */;
+			buildConfigurationList = 6175C68175D4BBB663DDE0B3 /* Build configuration list for PBXProject "ShaoXiPiano" */;
 			compatibilityVersion = "Xcode 14.0";
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
@@ -148,55 +151,56 @@
 				en,
 				Base,
 			);
-			mainGroup = C2FD55B1685C4BEB9CDD25B4;
-			productRefGroup = DCBCAF2336C548A78B287B82 /* Products */;
+			mainGroup = 70D9C3501A9112EA0C0490F1;
+			productRefGroup = B93A92999BBD12B8D4D37827 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				BE73485113C94E819FA409F1 /* ShaoXiPiano */,
+				DF5FCE63FACF4FEC6C161E40 /* ShaoXiPiano */,
 			);
 		};
 	/* End PBXProject section */
 
 /* Begin PBXSourcesBuildPhase section */
-		C4CB047E856646BBBDEF41B6 /* Sources */ = {
+		F3549B4DA7C480393C64044A /* Sources */ = {
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				24F71C43D3BC4DF6B33F3E98 /* AppDelegate.swift in Sources */,
-				680A18C4D4A342D1AB4828D3 /* AudioRecorder.swift in Sources */,
-				78554ACB1BEF43259E7B3AF0 /* BasicViewControllers.swift in Sources */,
-				2B250D08406E4FFF878824EA /* Catalog.swift in Sources */,
-				A0D9EE7B3EA64B2F947A0C8C /* MidiParser.swift in Sources */,
-				ACB9D9E3B5D44C4095933E2B /* Models.swift in Sources */,
-				5D2E1DF19A72495B816ECC0E /* PracticeViewController.swift in Sources */,
-				7F2CE92B3D68421E8BDDEBB5 /* ReportViewController.swift in Sources */,
-				2021D1E051D94B179309E8B2 /* ReviewViewController.swift in Sources */,
-				1B0EEEAC30554FB9AAB152C9 /* ScoreAnalyzer.swift in Sources */,
-				9BF6F15EC95047EBAC61E47E /* ScoreHtml.swift in Sources */,
-				3E293233AF1045148A3ECD76 /* ScoreStore.swift in Sources */,
-				6D6BA31045D349B08B5868E8 /* ScoreXml.swift in Sources */,
+				725B00C612DFAFBA3EB2D42E /* AppDelegate.swift in Sources */,
+				6DA5043A8A500239A83A7D1F /* AudioRecorder.swift in Sources */,
+				6A07039DB3806F6643BA78F3 /* BasicViewControllers.swift in Sources */,
+				A15105406B09281AD9B2C4AA /* Catalog.swift in Sources */,
+				970D0738C0E3A349E256143D /* Diag.swift in Sources */,
+				D6DEA12CBA3BF1407F9467C9 /* MidiParser.swift in Sources */,
+				BF1926CBB6FB66A8754835BC /* Models.swift in Sources */,
+				B67F0F60533DD1F13839F99E /* PracticeViewController.swift in Sources */,
+				B30E2CD9C19B4D2D9FD17BDA /* ReportViewController.swift in Sources */,
+				A31897669A28F995FE943491 /* ReviewViewController.swift in Sources */,
+				B6F500AC6B688E4F8CF8E113 /* ScoreAnalyzer.swift in Sources */,
+				89B7C7DA6B3A50C3B6E99D7E /* ScoreHtml.swift in Sources */,
+				F2024362DE8A0841D0FAD2AE /* ScoreStore.swift in Sources */,
+				0FDD16A460519217B673D9A6 /* ScoreXml.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 	/* End PBXSourcesBuildPhase section */
 
 /* Begin PBXResourcesBuildPhase section */
-		A88AF540B3CA40D4892153FD /* Resources */ = {
+		B62DFD55ACDD6ECBC7778E1C /* Resources */ = {
 			isa = PBXResourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
-				A03EC8EA28944D8EBE4407AA /* OSMD in Resources */,
-				5FF1FC10354B4E5982A46BFE /* Songs in Resources */,
-				6F2836A3E7D14F7EAE93F742 /* Assets.xcassets in Resources */,
-				AE2048977AD14CEF883A82AF /* LaunchScreen.storyboard in Resources */,
+				B1BBBD18360C5F2D6B6F2B67 /* OSMD in Resources */,
+				3E61368FA10042B85B84E171 /* Songs in Resources */,
+				45361235B7E9FAD434540590 /* Assets.xcassets in Resources */,
+				709787B9F89DA5F7C2D5FDEB /* LaunchScreen.storyboard in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
 	/* End PBXResourcesBuildPhase section */
 
 /* Begin XCBuildConfiguration section */
-		070A8A5619DB41D5BFE8812F /* Debug */ = {
+		F27AB1B4523833E43874DC11 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
@@ -216,7 +220,7 @@
 			};
 			name = Debug;
 		};
-		4F87439BC12944D6A7C9D6ED /* Release */ = {
+		72747CC8DCBD5E23818EEB02 /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ALWAYS_SEARCH_USER_PATHS = NO;
@@ -236,14 +240,14 @@
 			};
 			name = Release;
 		};
-		F5CC188AB2724034BF6A09FE /* Debug */ = {
+		BE1DF8961BF16E7A17DCF7D0 /* Debug */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				INFOPLIST_FILE = ShaoXiPiano/Info.plist;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.xhnf.shaoxi.piano;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
@@ -253,14 +257,14 @@
 			};
 			name = Debug;
 		};
-		A1E3FC2C52964E6A977B1E4B /* Release */ = {
+		A6BA3A4F18F6024B54075AEB /* Release */ = {
 			isa = XCBuildConfiguration;
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_STYLE = Automatic;
-				CURRENT_PROJECT_VERSION = 1;
+				CURRENT_PROJECT_VERSION = 2;
 				INFOPLIST_FILE = ShaoXiPiano/Info.plist;
-				MARKETING_VERSION = 1.0;
+				MARKETING_VERSION = 1.1;
 				PRODUCT_BUNDLE_IDENTIFIER = com.xhnf.shaoxi.piano;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SWIFT_VERSION = 5.0;
@@ -274,25 +278,25 @@
 	/* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		50E2DC12D9B3454F94B1605F /* Build configuration list for PBXProject "ShaoXiPiano" */ = {
+		6175C68175D4BBB663DDE0B3 /* Build configuration list for PBXProject "ShaoXiPiano" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				070A8A5619DB41D5BFE8812F,
-				4F87439BC12944D6A7C9D6ED,
+				F27AB1B4523833E43874DC11,
+				72747CC8DCBD5E23818EEB02,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		5F925650FA1D4344A32E0CD7 /* Build configuration list for PBXNativeTarget "ShaoXiPiano" */ = {
+		C5312CEBECB859E835E84895 /* Build configuration list for PBXNativeTarget "ShaoXiPiano" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
-				F5CC188AB2724034BF6A09FE,
-				A1E3FC2C52964E6A977B1E4B,
+				BE1DF8961BF16E7A17DCF7D0,
+				A6BA3A4F18F6024B54075AEB,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
 	/* End XCConfigurationList section */
 	};
-	rootObject = D69CCBF2DC3B41948DCFACFD /* Project object */;
+	rootObject = 18946E7BAA77C3B5BE96F4AA /* Project object */;
 }
