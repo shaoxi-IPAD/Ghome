@@ -26,6 +26,9 @@ final class PracticeViewController: UIViewController, WKScriptMessageHandler {
     private var noteBoxCount = 0
     /// 实时高亮轨迹（诊断用，录音结束时落盘 Diag/ui_runs/<曲>/last_live.txt）
     private var liveLog: [String] = []
+    /// 逐节点追踪（Diag/live_trace.txt，用来定位「高亮不生效」到底卡在哪一步）
+    private var trace: [String] = []
+
     private var liveStart: Date?
 
     override func viewDidLoad() {
@@ -39,6 +42,13 @@ final class PracticeViewController: UIViewController, WKScriptMessageHandler {
         setupToolbar()
         setupBottom()
         setupLive()
+        tr("vdl web=\(web != nil) parsed=\(parsed?.notes.count ?? -1) cols=\(liveCols.count)")
+    }
+
+    private func tr(_ s: String) {
+        let t = String(format: "%.2f", Date().timeIntervalSince1970.truncatingRemainder(dividingBy: 10000))
+        trace.append(t + "\t" + s)
+        Diag.write("live_trace.txt", trace.joined(separator: "\n") + "\n")
     }
 
     /// 构建实时定位器（列口径与事后打分完全一致）
@@ -59,6 +69,7 @@ final class PracticeViewController: UIViewController, WKScriptMessageHandler {
             self.web.evaluateJavaScript(
                 "highlightLive(\(noteIdx),\(idx),\(colCount),\(noteCount))",
                 completionHandler: nil)
+            self.tr("move col=\(idx)/\(colCount) matched=\(matched) noteIdx=\(noteIdx)")
             if self.recorder.isRecording {
                 self.statusLv.text = matched
                     ? "弹到第 \(idx + 1)/\(colCount) 列"
@@ -190,6 +201,7 @@ final class PracticeViewController: UIViewController, WKScriptMessageHandler {
                 locator?.reset()
                 liveLog.removeAll()
                 liveStart = Date()
+                tr("record start boxes=\(noteBoxCount)")
                 recorder.onChunk = { [weak self] chunk, offset in
                     self?.locator?.feed(chunk, offset: offset)
                 }
@@ -221,6 +233,7 @@ final class PracticeViewController: UIViewController, WKScriptMessageHandler {
                 .write(to: runDir.appendingPathComponent("last_live.txt"), options: .atomic)
         }
         liveStart = nil
+        tr("finish pcm=\(pcm.count) live=\(liveLog.count) boxes=\(noteBoxCount)")
         guard let ps = parsed, pcm.count >= 16000 else {
             statusLv.text = "录音太短，请重试"
             return
@@ -328,6 +341,7 @@ final class PracticeViewController: UIViewController, WKScriptMessageHandler {
         switch kind {
         case "ready":
             // 等 fitView 的 setTimeout 链跑完再扫描，否则 bbox 可能还没定
+            tr("onReady arg=\(arr.count > 1 ? String(describing: arr[1]) : "-")")
             scheduleIndexBoxes(after: 0.35)
 
         case "live":
@@ -359,6 +373,7 @@ final class PracticeViewController: UIViewController, WKScriptMessageHandler {
             guard let self = self else { return }
             self.web.evaluateJavaScript("indexNoteBoxes()") { res, _ in
                 let n = (res as? NSNumber)?.intValue ?? 0
+                self.tr("indexNoteBoxes -> \(n) (try \(self.pendingIndexTries))")
                 if n > 0 {
                     self.noteBoxCount = n
                     self.pendingIndexTries = 0
