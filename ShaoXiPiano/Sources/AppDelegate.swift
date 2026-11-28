@@ -10,6 +10,10 @@ class AppDelegate: UIResponder, UIApplicationDelegate {
         w.rootViewController = MainTabBarController()
         w.makeKeyAndVisible()
         window = w
+        // 练琴时孩子可能连续几分钟不碰屏幕，自动锁屏会打断练习（也会让无人值守测试失效）。
+        // 只要 App 在前台就不锁屏；退到后台系统照常自动锁屏。
+        UIApplication.shared.isIdleTimerDisabled = true
+
         // 无人值守自动测试：Documents/Diag/autorun.txt 存在则接管，跑完自动停止
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) {
             AutoTest.shared.startIfConfigured()
