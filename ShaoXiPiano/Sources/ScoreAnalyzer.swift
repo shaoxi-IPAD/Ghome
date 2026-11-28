@@ -383,11 +383,23 @@ enum ScoreAnalyzer {
                 dt = abs(best) <= 0.60 ? best : 0.0
             }
 
+            // 音量基准分三级（48 首干净演奏实测：±5 半音邻域中位数会把整个低音区/共振峰
+            // 误判成「太响」，58 处误报；改为同音高中位数后只剩 2 处）：
+            //   ① 同音高且样本 ≥2 → 用其中位数。房间共振、喇叭频响、sf2 采样力度都随
+            //      音高陡变（实测小星星 C4 列 33~40M，同曲 E4/G4 只有 7~16M，差 3.5 倍），
+            //      只有同音高对比才可比；
+            //   ② 样本不足 → ±5 半音邻域中位数；
+            //   ③ 再不足 → 全曲中位数。
             var base = medRms
             if !okPV.isEmpty && !cols[ci].pitches.isEmpty {
                 let mp = cols[ci].pitches.min()!
-                let near = okPV.filter { abs($0.0 - mp) <= 5 }.map { $0.1 }
-                if near.count >= 2 { base = median(near) }
+                let same = okPV.filter { $0.0 == mp }.map { $0.1 }
+                if same.count >= 2 {
+                    base = median(same)
+                } else {
+                    let near = okPV.filter { abs($0.0 - mp) <= 5 }.map { $0.1 }
+                    if near.count >= 2 { base = median(near) }
+                }
             }
             let ratio = base > 0 ? rmsA[ci] / base : 1.0
 
@@ -572,7 +584,16 @@ enum ScoreAnalyzer {
 
         let sorted = allE.sorted()
         let bg = sorted[sorted.count / 2]
-        return bestExp >= bg * ACCEPT_BG ? 0 : 1
+        if bestExp >= bg * ACCEPT_BG { return 0 }
+        // 期望音不够强时，原来无条件判「错音」。但 bg 只是全谱各半音能量的中位数（≈噪声地板），
+        // 而最低音区（G2~A2，98~110Hz）在笔记本喇叭上基频常被削掉：实测 48 首干净演奏的 5 处
+        // 「错音」全部落在 expP=43~45，最强成分反而是同时响着的旋律音。
+        // 改为「必须有外来音明显压过期望音」才判错——弹了别的音时那个音本身能量很高，
+        // 仍会被抓到；期望音弱而外来音也不强，只说明低音区基频缺失，应判「在场」。
+        if bestLocalPitch >= 0 && bestLocal > bestExp * 1.5 && bestLocal >= bg * ACCEPT_BG {
+            return 1
+        }
+        return 0
     }
 
     private static func compAt(_ pcm: [Int16], _ onsets: [Double], _ j: Int,
