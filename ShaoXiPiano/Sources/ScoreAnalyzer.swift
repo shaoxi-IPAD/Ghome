@@ -20,8 +20,10 @@ enum ScoreAnalyzer {
     private static let ONSET_COMPLETE_TOL = 0.12
     private static let ONSET_NOISE_RATIO = 0.10
     private static let EARLY_LATE_SEC = 0.12
-    private static let SOFT_RATIO = 0.55
-    private static let LOUD_RATIO = 1.80
+    // 真实声学下同曲不同列的能量差异比合成音频大得多（实测 iPad 拾音干净列在 0.5~1.6 波动），
+    // 0.55/1.80 会把正常起伏误标成「太轻/太响」。放宽到 0.35/2.2，注入的 -14dB 仍能抓到。
+    private static let SOFT_RATIO = 0.35
+    private static let LOUD_RATIO = 2.20
     /// 起音能量低于邻域基线的这个比例时，认为不是真弹（多为残响假起音）→ 按漏处理
     private static let MISS_ENERGY_RATIO = 0.35
 
@@ -31,8 +33,15 @@ enum ScoreAnalyzer {
         var noteIdx: Int = -1
     }
 
-    static func analyze(notes: [Note], ppq: Int, bpm: Float, pcm: [Int16]) -> ScoreResult? {
-        guard !notes.isEmpty, pcm.count >= SR else { return nil }
+    static func analyze(notes: [Note], ppq: Int, bpm: Float, pcm rawPcm: [Int16]) -> ScoreResult? {
+        guard !notes.isEmpty, rawPcm.count >= SR else { return nil }
+
+        // ---- 输入自动增益 ----
+        // 设备麦克风在「PC 外放 + 房间另一侧」这类场景下电平可能只有满量程的 1~2%
+        // （实测 iPad Air 1 外放拾音峰值仅 474/32767，约 -37dB）。起音检测有绝对门限，
+        // 这么低的电平会被整体当成静音，整首判成「全部漏弹」。统一把 99.5 分位电平
+        // 拉到满量程 50%，增益上限 64 倍（再高只会放大底噪）。
+        let pcm = autoGain(rawPcm)
         let cols = buildColumns(notes, ppq: ppq, bpm: bpm)
         guard !cols.isEmpty else { return nil }
 
@@ -358,6 +367,9 @@ enum ScoreAnalyzer {
                 // 没认领到真实起音：此时 dt 只取到邻音的偏差，判 early/late 会把「整音删掉」
                 // 的那一列说成抢拍；残响也不是本列弹错的证据。只区分「有音在响」与「什么都没有」。
                 if status[ci] == 1 { err = "miss"; nMiss += 1 }
+                // 音高在场但没有起音（弹得极轻，弱到起音检测没触发）→ 归为「太轻」而不是过
+                else if base > 0 && ratio < SOFT_RATIO { err = "soft"; nSoft += 1 }
+                else if base > 0 && ratio > LOUD_RATIO { err = "loud"; nLoud += 1 }
                 else { err = "ok"; nOk += 1 }
             }
             else if dt < -EARLY_LATE_SEC { err = "early"; nEarly += 1 }
@@ -605,6 +617,28 @@ enum ScoreAnalyzer {
         }
         let power = sPrev2 * sPrev2 + sPrev * sPrev - coeff * sPrev * sPrev2
         return power > 0 ? power : 0
+    }
+
+    /// 输入自动增益：按 99.5 分位电平归一化，解决"录得太轻 → 全部判漏"。
+    private static func autoGain(_ x: [Int16]) -> [Int16] {
+        if x.isEmpty { return x }
+        var samples: [Int] = []
+        samples.reserveCapacity(x.count / 4 + 1)
+        var i = 0
+        while i < x.count { samples.append(abs(Int(x[i]))); i += 4 }
+        samples.sort()
+        let p995 = samples[min(samples.count - 1, Int(Double(samples.count) * 0.995))]
+        if p995 <= 0 { return x }
+        let target = 0.50 * 32767.0
+        var g = target / Double(p995)
+        if g > 64.0 { g = 64.0 }
+        if g < 1.05 { return x }
+        var out = [Int16](repeating: 0, count: x.count)
+        for k in 0..<x.count {
+            let v = Double(x[k]) * g
+            out[k] = Int16(max(-32768.0, min(32767.0, v)))
+        }
+        return out
     }
 
     private static func median(_ xs: [Double]) -> Double {
