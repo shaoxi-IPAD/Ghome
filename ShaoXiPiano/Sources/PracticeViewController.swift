@@ -18,6 +18,10 @@ final class PracticeViewController: UIViewController, WKScriptMessageHandler {
     private var scoreTimer: Timer?
     private var scoreStartTime: Date?
     private var isScoring = false
+    /// 实时定位：边录边判断弹到第几列，谱面黄色高亮
+    private var locator: RealtimeLocator?
+    private var liveCols: [ScoreAnalyzer.LiveCol] = []
+    private var pendingIndexTries = 0
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -29,6 +33,32 @@ final class PracticeViewController: UIViewController, WKScriptMessageHandler {
         setupScoreWeb()
         setupToolbar()
         setupBottom()
+        setupLive()
+    }
+
+    /// 构建实时定位器（列口径与事后打分完全一致）
+    private func setupLive() {
+        guard let ps = parsed, !ps.notes.isEmpty else { return }
+        liveCols = ScoreAnalyzer.liveColumns(
+            notes: ps.notes, ppq: ps.ppq, bpm: Float(AppSettings.shared.defaultBpm))
+        guard !liveCols.isEmpty else { return }
+
+        let loc = RealtimeLocator(columns: liveCols)
+        loc.onMove = { [weak self] idx, matched in
+            guard let self = self else { return }
+            guard idx >= 0, idx < self.liveCols.count else { return }
+            let noteIdx = self.liveCols[idx].noteIdx
+            if noteIdx >= 0 {
+                // 黄色高亮该列首个音的位置；视野不够时 JS 侧会自动把谱面带过去
+                self.web.evaluateJavaScript("highlightLive(\(noteIdx))", completionHandler: nil)
+            }
+            if self.recorder.isRecording {
+                self.statusLv.text = matched
+                    ? "弹到第 \(idx + 1)/\(self.liveCols.count) 列"
+                    : "跟随到第 \(idx + 1)/\(self.liveCols.count) 列（未对上音高）"
+            }
+        }
+        locator = loc
     }
 
     private func setupScoreWeb() {
@@ -145,10 +175,18 @@ final class PracticeViewController: UIViewController, WKScriptMessageHandler {
             do {
                 try recorder.start()
                 recordBtn.setTitle("■ 完成并打分", for: .normal)
-                statusLv.text = "正在听你弹…"
+                statusLv.text = "正在听你弹…（谱面黄色区域跟着你走）"
                 recorder.onLevel = { [weak self] lv in
                     DispatchQueue.main.async { self?.levelBar.progress = lv }
                 }
+                // 实时定位：每块 PCM 都交给定位器（音频线程 → 定位器内部串行队列）
+                locator?.reset()
+                recorder.onChunk = { [weak self] chunk, offset in
+                    self?.locator?.feed(chunk, offset: offset)
+                }
+                // 录音期间隐藏 OSMD 自带绿色光标，避免与黄色高亮重复指示
+                web.evaluateJavaScript("hideCursor();clearLive();clearMarks();resetCursor()",
+                                       completionHandler: nil)
             } catch {
                 statusLv.text = "录音启动失败：\(error.localizedDescription)"
             }
@@ -156,9 +194,11 @@ final class PracticeViewController: UIViewController, WKScriptMessageHandler {
     }
 
     private func finishRecord() {
+        recorder.onChunk = nil
         let pcm = recorder.stop()
         recordBtn.setTitle("● 开始练琴", for: .normal)
         levelBar.progress = 0
+        web.evaluateJavaScript("clearLive();showCursor()", completionHandler: nil)
         guard let ps = parsed, pcm.count >= 16000 else {
             statusLv.text = "录音太短，请重试"
             return
@@ -256,6 +296,33 @@ final class PracticeViewController: UIViewController, WKScriptMessageHandler {
     // MARK: WKScriptMessageHandler
     func userContentController(_ userContentController: WKUserContentController,
                                didReceive message: WKScriptMessage) {
-        // 接收 H5 就绪/错误通知，可扩展
+        // score.html 在 render 完成后调用 iosBridge.onReady(noteCount)，参数是音符数
+        if message.body is Int || message.body is Double {
+            // 等 fitView 的 setTimeout 链跑完再扫描，否则 bbox 可能还没定
+            scheduleIndexBoxes(after: 0.35)
+            return
+        }
+        if let s = message.body as? String, !s.isEmpty {
+            statusLv.text = "谱面提示：\(s)"
+        }
+    }
+
+    /// 预扫描每个音符的 bbox 供黄色高亮使用。
+    /// 若页面还没准备好（返回 0），退避重试几次——iPad Air 1 上 render 比 onReady 略慢。
+    private func scheduleIndexBoxes(after delay: Double) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self = self else { return }
+            self.web.evaluateJavaScript("indexNoteBoxes()") { res, _ in
+                let n = (res as? NSNumber)?.intValue ?? 0
+                if n > 0 {
+                    self.pendingIndexTries = 0
+                    return
+                }
+                self.pendingIndexTries += 1
+                if self.pendingIndexTries <= 6 {
+                    self.scheduleIndexBoxes(after: 0.5)
+                }
+            }
+        }
     }
 }

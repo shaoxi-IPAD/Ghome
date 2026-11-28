@@ -380,6 +380,129 @@ function setCursorIndex(idx){
 function showCursor(){ if(cursor) try{cursor.show();fitView();}catch(e){} }
 function hideCursor(){ if(cursor) try{cursor.hide();}catch(e){} }
 
+/* ================= 实时练琴：黄色高亮「刚弹到哪里」 =================
+   indexNoteBoxes()    渲染完成后预扫描，把每个 cursor 步进位置的 bbox 缓存下来。
+                       之后高亮只需查表画矩形，不必再驱动 cursor（避免抖动/闪烁）。
+   highlightLive(idx)  在第 idx 个位置画黄色高亮，并在超出视野时把视野带过去。
+   clearLive()         清除黄色高亮。
+   setLiveInfo(txt)    右下角小字提示（例如「12/42」）。
+   ＊ 索引口径与 markErrors 一致：第 k 项 = cursor 第 k 步 = App 的 noteIdx。
+=============================================================== */
+var noteBoxes = [];
+var liveIdx = -1;
+
+function indexNoteBoxes(){
+  noteBoxes = [];
+  if (!osmd || !cursor) return 0;
+  try {
+    cursor.reset();
+    var guard = 30000;
+    while (guard-- > 0){
+      // 注意：reset() 后光标停在谱面起点（不是第一个音符），必须先进到第 1 个音，
+      // 这样 noteBoxes[k] 才与 markErrors 的 noteIdx=k 口径一致（两者都是「next 之后」取元素）。
+      var moved = false;
+      try { moved = cursor.next(); } catch(e3){ break; }
+      if (!moved) break;
+      var ce = null;
+      try { ce = cursor.cursorElement; } catch(e){ ce = null; }
+      var rec = null;
+      if (ce){
+        try {
+          var bb = ce.getBBox();
+          if (bb && (bb.width > 0 || bb.height > 0)) {
+            rec = {x:bb.x, y:bb.y, w:bb.width, h:bb.height};
+          }
+        } catch(e2){}
+      }
+      noteBoxes.push(rec);
+    }
+    cursor.reset();
+    try { fitView(); } catch(e4){}
+    return noteBoxes.length;
+  } catch(e){
+    try { cursor.reset(); } catch(e5){}
+    return 0;
+  }
+}
+
+function liveLayerGet(){
+  var svg = document.querySelector('#score svg');
+  if (!svg) return null;
+  var g = document.getElementById('liveLayer');
+  if (!g){
+    g = document.createElementNS('http://www.w3.org/2000/svg', 'g');
+    g.setAttribute('id', 'liveLayer');
+    g.setAttribute('pointer-events', 'none');
+    svg.appendChild(g);
+  }
+  return g;
+}
+
+function clearLive(){
+  liveIdx = -1;
+  try {
+    var g = document.getElementById('liveLayer');
+    if (g) while (g.firstChild) g.removeChild(g.firstChild);
+  } catch(e){}
+}
+
+/* 视野跟随：只有当高亮块跑到视野安全区之外才移动，避免每弹一个音就整屏乱晃 */
+function ensureVisible(bb){
+  try {
+    var svg = document.querySelector('#score svg');
+    if (!svg || view.w <= 0) return;
+    var cx = bb.x + bb.w / 2;
+    var cy = bb.y + bb.h / 2;
+    var lx = view.x + view.w * 0.20, rx = view.x + view.w * 0.80;
+    var ty = view.y + view.h * 0.25, by = view.y + view.h * 0.75;
+    if (cx >= lx && cx <= rx && cy >= ty && cy <= by) return;
+    var all = svg.getBBox();
+    var vx = cx - view.w / 2;
+    var vy = cy - view.h / 2;
+    vx = Math.max(all.x, Math.min(all.x + all.width  - view.w, vx));
+    vy = Math.max(all.y, Math.min(all.y + all.height - view.h, vy));
+    svg.setAttribute('viewBox', vx + ' ' + vy + ' ' + view.w + ' ' + view.h);
+    view.x = vx; view.y = vy;
+  } catch(e){}
+}
+
+function highlightLive(idx){
+  try {
+    if (!cursor) return 0;
+    var bb = noteBoxes[idx];
+    if (!bb) return 0;
+    var g = liveLayerGet();
+    if (!g) return 0;
+    liveIdx = idx;
+
+    while (g.firstChild) g.removeChild(g.firstChild);
+
+    var NS = 'http://www.w3.org/2000/svg';
+    var pad = Math.max(4, bb.h * 0.35);
+    var r = document.createElementNS(NS, 'rect');
+    r.setAttribute('x', bb.x - pad);
+    r.setAttribute('y', bb.y - pad);
+    r.setAttribute('width',  bb.w + pad * 2);
+    r.setAttribute('height', bb.h + pad * 2);
+    r.setAttribute('rx', Math.min(10, pad * 2));
+    r.setAttribute('fill', '#FFD400');
+    r.setAttribute('opacity', '0.45');
+    r.setAttribute('stroke', '#E8A400');
+    r.setAttribute('stroke-width', '2.5');
+    g.appendChild(r);
+
+    ensureVisible({x: bb.x - pad, y: bb.y - pad, w: bb.w + pad * 2, h: bb.h + pad * 2});
+    return 1;
+  } catch(e){ return 0; }
+}
+
+function setLiveInfo(txt){
+  try {
+    var z = document.getElementById('zbar');
+    if (z) z.textContent = String(txt);
+  } catch(e){}
+}
+
 function showErr(msg){
   var d = document.createElement('div'); d.className='err';
   d.textContent = 'OSMD error: ' + msg;

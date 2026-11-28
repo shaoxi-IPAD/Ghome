@@ -16,6 +16,7 @@
 		D6DEA12CBA3BF1407F9467C9 /* MidiParser.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A0D77978884ACF60FD0966E /* MidiParser.swift */; };
 		BF1926CBB6FB66A8754835BC /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = 222170F2128B86CFA9F3232A /* Models.swift */; };
 		B67F0F60533DD1F13839F99E /* PracticeViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1CD08DBAD84AF5DD9065D3E3 /* PracticeViewController.swift */; };
+		9D51D4196CFF1E98B1B84329 /* RealtimeLocator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3704DBD6BEE4732482568DE2 /* RealtimeLocator.swift */; };
 		B30E2CD9C19B4D2D9FD17BDA /* ReportViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 70677EB8F61CF380101A80A8 /* ReportViewController.swift */; };
 		A31897669A28F995FE943491 /* ReviewViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 193680CA4F587E95FB5F39FB /* ReviewViewController.swift */; };
 		B6F500AC6B688E4F8CF8E113 /* ScoreAnalyzer.swift in Sources */ = {isa = PBXBuildFile; fileRef = 09A1C12EA71D24D05F62EE4F /* ScoreAnalyzer.swift */; };
@@ -38,6 +39,7 @@
 		3A0D77978884ACF60FD0966E /* MidiParser.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MidiParser.swift; sourceTree = "<group>"; };
 		222170F2128B86CFA9F3232A /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
 		1CD08DBAD84AF5DD9065D3E3 /* PracticeViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PracticeViewController.swift; sourceTree = "<group>"; };
+		3704DBD6BEE4732482568DE2 /* RealtimeLocator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RealtimeLocator.swift; sourceTree = "<group>"; };
 		70677EB8F61CF380101A80A8 /* ReportViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReportViewController.swift; sourceTree = "<group>"; };
 		193680CA4F587E95FB5F39FB /* ReviewViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ReviewViewController.swift; sourceTree = "<group>"; };
 		09A1C12EA71D24D05F62EE4F /* ScoreAnalyzer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScoreAnalyzer.swift; sourceTree = "<group>"; };
@@ -83,6 +85,7 @@
 				3A0D77978884ACF60FD0966E /* MidiParser.swift */,
 				222170F2128B86CFA9F3232A /* Models.swift */,
 				1CD08DBAD84AF5DD9065D3E3 /* PracticeViewController.swift */,
+				3704DBD6BEE4732482568DE2 /* RealtimeLocator.swift */,
 				70677EB8F61CF380101A80A8 /* ReportViewController.swift */,
 				193680CA4F587E95FB5F39FB /* ReviewViewController.swift */,
 				09A1C12EA71D24D05F62EE4F /* ScoreAnalyzer.swift */,
@@ -178,6 +181,7 @@
 				D6DEA12CBA3BF1407F9467C9 /* MidiParser.swift in Sources */,
 				BF1926CBB6FB66A8754835BC /* Models.swift in Sources */,
 				B67F0F60533DD1F13839F99E /* PracticeViewController.swift in Sources */,
+				9D51D4196CFF1E98B1B84329 /* RealtimeLocator.swift in Sources */,
 				B30E2CD9C19B4D2D9FD17BDA /* ReportViewController.swift in Sources */,
 				A31897669A28F995FE943491 /* ReviewViewController.swift in Sources */,
 				B6F500AC6B688E4F8CF8E113 /* ScoreAnalyzer.swift in Sources */,

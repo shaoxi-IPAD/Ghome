@@ -11,6 +11,11 @@ final class AudioRecorder {
     /// 音量回调（0...1），主线程
     var onLevel: ((Float) -> Void)?
 
+    /// 实时分块回调：每拿到一块 16k 单声道 PCM 就回调一次。
+    /// 参数为 (本块采样, 本块在整段录音中的起始采样偏移)。
+    /// 在音频线程调用，实现方需自行保证线程安全；用于「边录边识别弹到哪一列」。
+    var onChunk: (([Int16], Int) -> Void)?
+
     /// 请求麦克风权限（首次会弹系统授权框）
     static func requestPermission(_ done: @escaping (Bool) -> Void) {
         AVAudioSession.sharedInstance().requestRecordPermission { ok in
@@ -44,8 +49,12 @@ final class AudioRecorder {
             let converted = self.resampleTo16kMono(buf)
             guard !converted.isEmpty else { return }
             self.lock.lock()
+            let offset = self.pcmData.count
             self.pcmData.append(contentsOf: converted)
             self.lock.unlock()
+
+            // 实时定位：把本块连同其绝对偏移交给上层（在音频线程，需自行转线程）
+            self.onChunk?(converted, offset)
 
             // RMS → 0...1（音量条）
             var sum = 0.0

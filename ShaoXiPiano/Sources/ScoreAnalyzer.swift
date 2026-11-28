@@ -724,3 +724,66 @@ enum ScoreAnalyzer {
         max(lo, min(hi, x))
     }
 }
+
+// MARK: - 实时定位支持（给边录边识别的 RealtimeLocator 用）
+//
+// 这些接口只做「最小暴露」：复用打分器已经调好的列构造与音高识别，
+// 保证「实时高亮的位置」和「事后打分的归属」是同一套口径，不会出现
+// 练的时候光标在 A 处、打完分报告说 A 是错音这种矛盾。
+
+extension ScoreAnalyzer {
+
+    /// 一列（同一时刻按下的所有音）的最小信息
+    struct LiveCol {
+        let t: Double            // 曲谱时间（秒，已按 bpm 换算）
+        let pitches: Set<Int>    // 本列期望音高（MIDI）
+        let noteIdx: Int         // 本列第一个音在 notes 数组里的下标（供谱面高亮定位）
+    }
+
+    /// 与 analyze 内部完全相同的列构造
+    static func liveColumns(notes: [Note], ppq: Int, bpm: Float) -> [LiveCol] {
+        buildColumns(notes, ppq: ppq, bpm: bpm).map {
+            LiveCol(t: $0.t, pitches: $0.pitches, noteIdx: $0.noteIdx)
+        }
+    }
+
+    /// 取 pcm 中 [start, start+len) 一段的最强音高。
+    /// 返回 (最可能 MIDI 音高, 该音高能量, 全谱能量中位)。能量中位用于判断「这段到底有没有声音」。
+    static func liveStrongestPitch(_ pcm: [Int16], start: Int, len: Int) -> (pitch: Int, peak: Double, floor: Double) {
+        var st = max(0, start)
+        var en = min(pcm.count, start + len)
+        if en - st < 512 { return (-1, 0, 0) }
+        st = max(0, st)
+        en = min(pcm.count, en)
+        var allE = [Double](repeating: 0, count: MAX_MIDI - MIN_MIDI + 1)
+        for m in MIN_MIDI...MAX_MIDI { allE[m - MIN_MIDI] = complex(pcm, st, en, m) }
+        var best = -1
+        var peak = 0.0
+        for m in MIN_MIDI...MAX_MIDI {
+            let v = allE[m - MIN_MIDI]
+            if v > peak { peak = v; best = m }
+        }
+        let sorted = allE.sorted()
+        let floor = sorted[sorted.count / 2]
+        return (best, peak, floor)
+    }
+
+    /// 一段 pcm 的起音时刻（秒，相对 pcm 起点）。absFloor 为能量绝对下限。
+    static func liveOnsets(_ pcm: [Int16], absFloor: Double) -> [Double] {
+        detectAllOnsets(energyEnvelope(pcm), absFloor: absFloor)
+    }
+
+    /// 一段 pcm 的均方能量
+    static func liveRms(_ pcm: [Int16], start: Int, len: Int) -> Double {
+        let st = max(0, start)
+        let en = min(pcm.count, start + len)
+        let n = en - st
+        if n <= 0 { return 0 }
+        var sq: Int64 = 0
+        for i in st..<en {
+            let v = Int64(pcm[i])
+            sq += v * v
+        }
+        return Double(sq) / Double(n)
+    }
+}
