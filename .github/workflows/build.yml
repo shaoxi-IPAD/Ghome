@@ -1,0 +1,129 @@
+name: Build IPA (劭希评琴)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    # macos-14 = macOS 14 + Xcode 15.x，仍支持 iOS 12 部署目标
+    runs-on: macos-14
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Toolchain info
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Sanity check project files
+        run: |
+          set -e
+          ls -la
+          test -f ShaoXiPiano.xcodeproj/project.pbxproj
+          test -f ShaoXiPiano/Info.plist
+          test -f ShaoXiPiano/Sources/ScoreHtml.swift
+          echo "--- swift files ---"
+          ls ShaoXiPiano/Sources | wc -l
+          echo "--- songs ---"
+          ls ShaoXiPiano/Resources/Songs | wc -l
+          echo "--- osmd ---"
+          ls -la ShaoXiPiano/Resources/OSMD
+
+      # 不加签名：越狱机用 AppSync Unified / 爱思助手「越狱安装」
+      - name: Build (unsigned)
+        run: |
+          set -o pipefail
+          xcodebuild \
+            -project ShaoXiPiano.xcodeproj \
+            -target ShaoXiPiano \
+            -configuration Release \
+            -sdk iphoneos \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            SYMROOT="$PWD/build" \
+            build 2>&1 | tee build.log
+
+      - name: Package IPA
+        if: success()
+        run: |
+          set -e
+          APP="build/Release-iphoneos/ShaoXiPiano.app"
+          test -d "$APP" || { echo "app not found"; ls -R build | head -80; exit 1; }
+          rm -rf build/Payload && mkdir -p build/Payload
+          cp -R "$APP" build/Payload/
+          # Ad-hoc 签名，方便越狱机直接安装
+          codesign -f -s - --deep build/Payload/ShaoXiPiano.app || true
+          cd build
+          zip -qry "ShaoXiPiano_unsigned.ipa" Payload
+          ls -lh ShaoXiPiano_unsigned.ipa
+          echo "--- bundle info ---"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleDisplayName" Payload/ShaoXiPiano.app/Info.plist || true
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" Payload/ShaoXiPiano.app/Info.plist || true
+          /usr/libexec/PlistBuddy -c "Print :MinimumOSVersion" Payload/ShaoXiPiano.app/Info.plist || true
+          cd ..
+          md5 -q build/ShaoXiPiano_unsigned.ipa > build/ShaoXiPiano_unsigned.ipa.md5
+
+      # Windows 端无法直连 objects.githubusercontent.com 下载 artifact，
+      # 因此把 IPA 顺手放进 dist 分支，便于用 codeload 拉取。
+      - name: Publish IPA to dist branch
+        if: success()
+        run: |
+          set -e
+          IPA="build/ShaoXiPiano_unsigned.ipa"
+          SIZE=$(stat -f%z "$IPA")
+          echo "ipa size: $SIZE bytes"
+          SRC="$PWD"
+          WORK=$(mktemp -d)
+          cd "$WORK"
+          git init -q
+          git config user.name  "shaoxi-builder"
+          git config user.email "builder@local"
+          git remote add origin "https://x-access-token:${{ secrets.GITHUB_TOKEN }}@github.com/${GITHUB_REPOSITORY}.git"
+          # 用孤儿分支，每次只保留一份 IPA，历史不膨胀
+          git checkout -q --orphan dist
+          cp "$SRC/$IPA" ./ShaoXiPiano_unsigned.ipa
+          cp "$SRC/build/ShaoXiPiano_unsigned.ipa.md5" ./ || true
+          date -u +"%Y-%m-%dT%H:%M:%SZ" > BUILD_TIME.txt
+          echo "run: ${GITHUB_RUN_NUMBER}  commit: ${GITHUB_SHA}" > BUILD_INFO.txt
+          git add -A
+          git commit -qm "build ${GITHUB_RUN_NUMBER}: ShaoXiPiano_unsigned.ipa ($SIZE bytes)"
+          git push -f origin dist
+          echo "dist branch published"
+
+      - name: Upload IPA artifact
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ShaoxiPiano-IPA
+          path: |
+            build/ShaoXiPiano_unsigned.ipa
+            build/ShaoXiPiano_unsigned.ipa.md5
+          retention-days: 30
+
+      - name: Upload build log (always)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
+          retention-days: 14
+          if-no-files-found: ignore
+
+      - name: Print errors on failure
+        if: failure()
+        run: |
+          echo "=== last 120 lines of build log ==="
+          tail -n 120 build.log 2>/dev/null || true
+          echo "=== compile errors ==="
+          grep -nE "error:|warning: .*never used" build.log 2>/dev/null | head -60 || true

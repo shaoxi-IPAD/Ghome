@@ -1,0 +1,32 @@
+import UIKit
+
+@UIApplicationMain
+class AppDelegate: UIResponder, UIApplicationDelegate {
+    var window: UIWindow?
+
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        let w = UIWindow(frame: UIScreen.main.bounds)
+        w.rootViewController = MainTabBarController()
+        w.makeKeyAndVisible()
+        window = w
+        return true
+    }
+}
+
+/// 主 TabBar：首页 / 曲库 / 历史 / 我的
+final class MainTabBarController: UITabBarController {
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        let home = UINavigationController(rootViewController: HomeViewController())
+        home.tabBarItem = UITabBarItem(title: "练琴", image: nil, tag: 0)
+        let lib = UINavigationController(rootViewController: LibraryViewController())
+        lib.tabBarItem = UITabBarItem(title: "曲库", image: nil, tag: 1)
+        let hist = UINavigationController(rootViewController: HistoryViewController())
+        hist.tabBarItem = UITabBarItem(title: "记录", image: nil, tag: 2)
+        let mine = UINavigationController(rootViewController: MineViewController())
+        mine.tabBarItem = UITabBarItem(title: "我的", image: nil, tag: 3)
+        viewControllers = [home, lib, hist, mine]
+        tabBar.tintColor = UIColor(red: 0.85, green: 0.45, blue: 0.15, alpha: 1)
+    }
+}
