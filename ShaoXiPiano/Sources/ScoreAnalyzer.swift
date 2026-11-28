@@ -33,6 +33,13 @@ enum ScoreAnalyzer {
     private static let LOUD_RATIO = 4.00
     /// 起音能量低于邻域基线的这个比例时，认为不是真弹（多为残响假起音）→ 按漏处理
     private static let MISS_ENERGY_RATIO = 0.35
+    /// 半音级核对：最强邻半音能量要压过期望音多少倍才判「错音」。
+    /// 真机实测（小蜜蜂 wrong 变体 + 离线探针，23 列）：
+    ///   干净列 ratio 中位数 0.01、p90 3.5；
+    ///   注入 +2 半音那列 ratio = 123968，注入 -3 半音那列 = 131。
+    /// 空档跨越 3 个数量级，取 8.0 既不会误伤干净列（最高 3.5），
+    /// 又能在「期望音基本没响」时稳定抓到（真实错音必然如此）。
+    private static let SEMITONE_WRONG_RATIO = 8.0
 
     private struct Col {
         var t: Double = 0
@@ -617,6 +624,25 @@ enum ScoreAnalyzer {
 
         let sorted = allE.sorted()
         let bg = sorted[sorted.count / 2]
+
+        // ---- 半音级核对（先做，比下面的谐波加权判定更可信）----
+        // `complex()` 是「基频 + 0.5×高八度 + 0.25×高十二度」的谐波加权，本意是补足低音区
+        // 基频被削掉的情况，副作用是会把「E4」认成「F3 的 +12 半音」，于是
+        //   ① 弹成旁边半音时，期望音的谐波加权能量仍然够高 → 判成 ok（实测漏检 +2 半音替换）；
+        //   ② locP 报出来的「实际音」常是低 5~7 个半音的谐波影子。
+        // 这里另外用 Hann 窗、只比基频、只扫期望音 ±3 半音，专门回答「是不是弹成了旁边的音」。
+        let scan = semitoneScan(pcm, st, enEnd, c.pitches)
+        if scan.best >= 0, !c.pitches.contains(scan.best) {
+            let ref = max(scan.expE, 1e-9)
+            if scan.bestE > ref * SEMITONE_WRONG_RATIO {
+                dbg[1] = scan.best      // 实际音高以半音级结果为准，报告里说人话
+                return 1
+            }
+        }
+
+        // 半音级扫出来的「最强邻半音」比谐波加权那套准得多，报告里就用它当「实际音」
+        if scan.best >= 0, scan.bestE > scan.expE * 2.0 { dbg[1] = scan.best }
+
         if bestExp >= bg * ACCEPT_BG { return 0 }
         // 期望音不够强时，原来无条件判「错音」。但 bg 只是全谱各半音能量的中位数（≈噪声地板），
         // 而最低音区（G2~A2，98~110Hz）在笔记本喇叭上基频常被削掉：实测 48 首干净演奏的 5 处
@@ -685,6 +711,51 @@ enum ScoreAnalyzer {
         let e2 = (m + 12 <= MAX_MIDI) ? goertzel(pcm, st, enEnd, midiFreq(m + 12)) : 0
         let e3 = (m + 19 <= MAX_MIDI) ? goertzel(pcm, st, enEnd, midiFreq(m + 19)) : 0
         return e1 + 0.5 * e2 + 0.25 * e3
+    }
+
+    /// 半音级音高核对：在期望音 ±3 半音内逐个比基频能量（Hann 窗、不做谐波加权）。
+    /// - Returns: (最强的那个半音, 它的能量, 期望音里最大的能量)
+    private static func semitoneScan(_ pcm: [Int16], _ st: Int, _ enEnd: Int,
+                                     _ expected: Set<Int>) -> (best: Int, bestE: Double, expE: Double) {
+        guard !expected.isEmpty, enEnd - st >= 512 else { return (-1, 0, 0) }
+        var lo = MAX_MIDI, hi = MIN_MIDI
+        for p in expected {
+            if p < lo { lo = p }
+            if p > hi { hi = p }
+        }
+        lo = max(MIN_MIDI, lo - 3)
+        hi = min(MAX_MIDI, hi + 3)
+        var best = -1, bestE = 0.0, expE = 0.0
+        for m in lo...hi {
+            let e = goertzelHann(pcm, st, enEnd, midiFreq(m))
+            if expected.contains(m) {
+                if e > expE { expE = e }
+            } else if e > bestE {
+                bestE = e; best = m
+            }
+        }
+        return (best, bestE, expE)
+    }
+
+    /// Hann 窗版 Goertzel：矩形窗的旁瓣太宽（±1 个半音只衰减十几 dB），
+    /// 会让「没弹的音」也有一截能量，半音级比较就分不出来。
+    private static func goertzelHann(_ pcm: [Int16], _ start: Int, _ end: Int, _ freq: Double) -> Double {
+        let n = end - start
+        if n <= 0 { return 0 }
+        let k = Int(0.5 + Double(n) * freq / Double(SR))
+        if k <= 0 || k >= n { return 0 }
+        let w = 2.0 * Double.pi * Double(k) / Double(n)
+        let coeff = 2.0 * cos(w)
+        var sPrev = 0.0, sPrev2 = 0.0
+        let denom = Double(max(1, n - 1))
+        for i in 0..<n {
+            let win = 0.5 - 0.5 * cos(2.0 * Double.pi * Double(i) / denom)
+            let s = Double(pcm[start + i]) * win + coeff * sPrev - sPrev2
+            sPrev2 = sPrev
+            sPrev = s
+        }
+        let power = sPrev2 * sPrev2 + sPrev * sPrev - coeff * sPrev * sPrev2
+        return power
     }
 
     private static func midiFreq(_ m: Int) -> Double {
