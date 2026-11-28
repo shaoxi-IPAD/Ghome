@@ -28,23 +28,34 @@ if not TOKEN:
     sys.exit(2)
 
 
-def call(method, path, payload=None, ok=(200, 201, 204)):
+def call(method, path, payload=None, ok=(200, 201, 204), retries=5):
+    """带重试的 API 调用：代理偶尔会中断连接或返回 400/502"""
+    import time
     url = path if path.startswith("http") else API + path
     data = json.dumps(payload).encode() if payload is not None else None
-    req = urllib.request.Request(url, data=data, method=method)
-    req.add_header("Authorization", "Bearer " + TOKEN)
-    req.add_header("Accept", "application/vnd.github+json")
-    req.add_header("X-GitHub-Api-Version", "2022-11-28")
-    req.add_header("User-Agent", "shaoxi-builder")
-    if data:
-        req.add_header("Content-Type", "application/json")
-    try:
-        with urllib.request.urlopen(req, timeout=90) as r:
-            body = r.read()
-            return r.status, (json.loads(body) if body else {})
-    except urllib.error.HTTPError as e:
-        body = e.read()[:600].decode("utf-8", "replace")
-        return e.code, {"error": body}
+    last = None
+    for attempt in range(retries):
+        req = urllib.request.Request(url, data=data, method=method)
+        req.add_header("Authorization", "Bearer " + TOKEN)
+        req.add_header("Accept", "application/vnd.github+json")
+        req.add_header("X-GitHub-Api-Version", "2022-11-28")
+        req.add_header("User-Agent", "shaoxi-builder")
+        if data:
+            req.add_header("Content-Type", "application/json")
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                body = r.read()
+                return r.status, (json.loads(body) if body else {})
+        except urllib.error.HTTPError as e:
+            body = e.read()[:600].decode("utf-8", "replace")
+            last = (e.code, {"error": body})
+            # 4xx（除 429）多为确定性错误，不值得重试
+            if e.code < 500 and e.code != 429 and e.code != 400:
+                return last
+        except Exception as e:
+            last = (0, {"error": "%s: %s" % (type(e).__name__, e)})
+        time.sleep(1.5 * (attempt + 1))
+    return last
 
 
 # ---- 0. 校验令牌 ----
@@ -67,28 +78,47 @@ files = subprocess.check_output(
 files = [f for f in files if f.strip()]
 print("待上传文件: %d 个" % len(files))
 
-# ---- 2. 逐个创建 blob ----
+# ---- 1.5 取远端现有 blob 表，跳过内容未变的文件 ----
+remote_blobs = {}
+st, ref = call("GET", "/repos/%s/git/ref/heads/main" % REPO)
+if st == 200:
+    stc, commit = call("GET", "/repos/%s/git/commits/%s" % (REPO, ref["object"]["sha"]))
+    if stc == 200:
+        stt, tree = call("GET", "/repos/%s/git/trees/%s?recursive=1"
+                         % (REPO, commit["tree"]["sha"]))
+        if stt == 200:
+            for it in tree.get("tree", []):
+                if it.get("type") == "blob":
+                    remote_blobs[it["path"]] = it["sha"]
+print("远端已有 blob: %d 个" % len(remote_blobs))
+
+# ---- 2. 逐个创建 blob（内容未变则复用远端 sha） ----
 tree_items = []
 total = 0
+uploaded = 0
 for i, rel in enumerate(files, 1):
     abspath = os.path.join(ROOT, rel.replace("/", os.sep))
+    local_sha = subprocess.check_output(
+        ["git", "-C", ROOT, "hash-object", rel], text=True, encoding="utf-8"
+    ).strip()
+    if remote_blobs.get(rel) == local_sha:
+        tree_items.append({"path": rel, "mode": "100644", "type": "blob", "sha": local_sha})
+        continue
     with open(abspath, "rb") as fh:
         raw = fh.read()
     total += len(raw)
-    if len(raw) == 0:
-        # 空文件也用 blob，保证目录结构一致
-        content = ""
-    else:
-        content = base64.b64encode(raw).decode()
+    content = base64.b64encode(raw).decode() if raw else ""
     st, r = call("POST", "/repos/%s/git/blobs" % REPO, {"content": content, "encoding": "base64"})
     if st not in (200, 201):
         print("blob 失败 %s (%s): %s" % (rel, st, r))
         sys.exit(1)
     tree_items.append({"path": rel, "mode": "100644", "type": "blob", "sha": r["sha"]})
-    if i % 25 == 0 or i == len(files):
-        print("  blob %d/%d ..." % (i, len(files)))
+    uploaded += 1
+    if uploaded % 20 == 0:
+        print("  已上传 %d 个 ..." % uploaded)
 
-print("总上传字节: %.1f MB" % (total / 1048576.0))
+print("实际上传: %d 个文件, %.1f MB（其余 %d 个复用远端）"
+      % (uploaded, total / 1048576.0, len(files) - uploaded))
 
 # ---- 3. 创建 tree ----
 st, t = call("POST", "/repos/%s/git/trees" % REPO, {"tree": tree_items})

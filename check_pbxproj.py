@@ -16,6 +16,7 @@ Xcode project.pbxproj 离线语法校验器。
 
 用法：python check_pbxproj.py [路径]
 """
+import os
 import sys
 
 PUNCT = "{}()=;,"
@@ -170,11 +171,63 @@ def check_bare_values(text):
     return problems
 
 
+def check_paths(root, proj_dir):
+    """按 PBXGroup 层级解析每个 PBXFileReference 的真实路径，并检查是否存在。
+
+    这一步能抓到「分组 path 少写一段」导致的
+      error: lstat(.../Resources/OSMD): No such file or directory
+    """
+    objs = root.get("objects") or {}
+    proj = None
+    for v in objs.values():
+        if isinstance(v, dict) and v.get("isa") == "PBXProject":
+            proj = v
+            break
+    if not proj:
+        return ["找不到 PBXProject"]
+
+    problems = []
+
+    def walk(gid, base, seen):
+        if gid in seen:
+            return
+        seen.add(gid)
+        g = objs.get(gid)
+        if not isinstance(g, dict):
+            return
+        for child in g.get("children") or []:
+            c = objs.get(child)
+            if not isinstance(c, dict):
+                continue
+            isa = c.get("isa")
+            tree = c.get("sourceTree", "<group>")
+            path = c.get("path", "")
+            if tree == "SOURCE_ROOT":
+                full = os.path.normpath(os.path.join(proj_dir, path))
+            elif tree == "BUILT_PRODUCTS_DIR":
+                continue
+            elif tree == "<group>":
+                full = os.path.normpath(os.path.join(base, path)) if path else base
+            else:
+                continue
+            if isa == "PBXGroup":
+                walk(child, full, seen)
+            elif isa == "PBXFileReference" and path:
+                if not os.path.exists(full):
+                    problems.append("路径不存在: %s  (isa=%s, sourceTree=%s)"
+                                    % (os.path.relpath(full, proj_dir), isa, tree))
+        return
+
+    walk(proj.get("mainGroup"), proj_dir, set())
+    return problems
+
+
 def main():
     path = sys.argv[1] if len(sys.argv) > 1 else "ShaoXiPiano.xcodeproj/project.pbxproj"
     text = open(path, encoding="utf-8").read()
     p = Parser(text)
     ok = True
+    proj_dir = os.path.dirname(os.path.dirname(os.path.abspath(path)))
     try:
         root = p.parse()
         print("解析成功：顶层键 %d 个" % len(root))
@@ -182,7 +235,6 @@ def main():
         print("  objectVersion =", objv)
         objs = root.get("objects") or {}
         print("  objects 条目 =", len(objs))
-        # 基本结构检查
         for k in ("PBXProject", "PBXNativeTarget", "PBXSourcesBuildPhase",
                   "PBXResourcesBuildPhase", "PBXGroup", "XCBuildConfiguration"):
             cnt = sum(1 for v in objs.values() if isinstance(v, dict) and v.get("isa") == k)
@@ -192,6 +244,15 @@ def main():
                 ok = False
         files = [v for v in objs.values() if isinstance(v, dict) and v.get("isa") == "PBXFileReference"]
         print("  PBXFileReference =", len(files))
+
+        print("\n路径检查（相对 %s）：" % os.path.basename(proj_dir))
+        probs = check_paths(root, proj_dir)
+        if probs:
+            for x in probs:
+                print("  !! " + x)
+            ok = False
+        else:
+            print("  全部引用路径均存在")
     except ParseError as e:
         print("解析失败：%s" % e)
         ok = False
