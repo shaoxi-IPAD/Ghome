@@ -236,9 +236,9 @@ cfg_block(ids['releaseProj'], "Release", False, [
 target_common = [
     ("ASSETCATALOG_COMPILER_APPICON_NAME", "AppIcon"),
     ("CODE_SIGN_STYLE", "Automatic"),
-    ("CURRENT_PROJECT_VERSION", "3"),
+    ("CURRENT_PROJECT_VERSION", "4"),
     ("INFOPLIST_FILE", "ShaoXiPiano/Info.plist"),
-    ("MARKETING_VERSION", "1.2"),
+    ("MARKETING_VERSION", "1.3"),
     ("PRODUCT_BUNDLE_IDENTIFIER", "com.xhnf.shaoxi.piano"),
     # 注意：$(...) 必须加引号，否则旧式 plist 解析器会报 "missing semicolon"
     ("PRODUCT_NAME", '"$(TARGET_NAME)"'),

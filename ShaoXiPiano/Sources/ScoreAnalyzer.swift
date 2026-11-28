@@ -22,6 +22,8 @@ enum ScoreAnalyzer {
     private static let EARLY_LATE_SEC = 0.12
     private static let SOFT_RATIO = 0.55
     private static let LOUD_RATIO = 1.80
+    /// 起音能量低于邻域基线的这个比例时，认为不是真弹（多为残响假起音）→ 按漏处理
+    private static let MISS_ENERGY_RATIO = 0.35
 
     private struct Col {
         var t: Double = 0
@@ -73,26 +75,84 @@ enum ScoreAnalyzer {
             onsets = keep
         }
 
-        // 端点斜率: real = A + B·score
+        // 真实起音留底：后面「起音补全」会把合成 pred 混进 onsets，
+        // 多弹判定与「是否真的弹了」都只能看真实起音。
+        let realOnsets = onsets
+
+        // ---- 全局对齐 real = A + B·score（网格搜索）----
+        // 不能用「首尾两个起音」直接求斜率：钢琴有踏板/混响，末音尾音常再触发一个假起音
+        // （实测拜厄3 末音真值 7.50s 被检出成 7.892s），B 被高估成 1.054，后面每列 pred
+        // 漂移 0.2~0.4s —— 干净演奏也会冒出「每列一个多弹」，时值判定也全乱。
+        // 改为对 B 网格搜索，目标是「有起音落在 ±0.08s 内的列数」最多，再按命中列残差
+        // 中位数精修 A；命中数相同时取残差更小的。变速/停顿仍由下方恢复分支承接。
         var A = 0.0, B = 1.0
         if onsets.count >= 2 && cols.count >= 2 {
-            let t0 = cols[0].t
-            let tN = cols[cols.count - 1].t
-            B = (tN - t0) > 1e-6 ? (onsets.last! - onsets[0]) / (tN - t0) : 1.0
-            B = clamp(B, TEMPO_MIN, TEMPO_MAX)
-            A = onsets[0] - B * t0
+            let HIT_TOL = 0.08
+            var bestHit = -1
+            var bestCost = 1e18
+            var bestB = 1.0
+            for pass in 0..<2 {
+                let lo = pass == 0 ? TEMPO_MIN : max(TEMPO_MIN, bestB - 0.02)
+                let hi = pass == 0 ? TEMPO_MAX : min(TEMPO_MAX, bestB + 0.02)
+                let step = pass == 0 ? 0.01 : 0.001
+                var b = lo
+                while b <= hi + 1e-9 {
+                    let a0 = onsets[0] - b * cols[0].t
+                    var hit = 0
+                    var cost = 0.0
+                    for c in cols {
+                        let q = a0 + b * c.t
+                        var nd = 1e9
+                        for o in onsets where abs(o - q) < nd { nd = abs(o - q) }
+                        if nd <= HIT_TOL { hit += 1; cost += nd }
+                    }
+                    if hit > bestHit || (hit == bestHit && cost < bestCost) {
+                        bestHit = hit; bestCost = cost; bestB = b
+                    }
+                    b += step
+                }
+            }
+            B = clamp(bestB, TEMPO_MIN, TEMPO_MAX)
+            var res: [Double] = []
+            let a0 = onsets[0] - B * cols[0].t
+            for c in cols {
+                let q = a0 + B * c.t
+                var nd = 1e9
+                var no = 0.0
+                for o in onsets {
+                    let d = abs(o - q)
+                    if d < nd { nd = d; no = o }
+                }
+                if nd <= 0.12 { res.append(no - B * c.t) }
+            }
+            A = res.isEmpty ? a0 : median(res)
         }
 
         // 起音补全
         let preds = cols.map { A + B * $0.t }
         var merged = onsets
-        for p in preds {
-            let near = merged.contains { abs($0 - p) <= ONSET_COMPLETE_TOL }
-            if !near { merged.append(p) }
+        for q in preds {
+            let near = merged.contains { abs($0 - q) <= ONSET_COMPLETE_TOL }
+            if !near { merged.append(q) }
         }
         merged.sort()
         onsets = merged
         let nOn = onsets.count
+
+        // 标记补全插入的合成起音：它们只用来稳住判定窗口的锚点，绝不能被当成
+        // 「孩子真的弹了这个音」的证据——否则整音删掉的那一列也能认领到一个起音。
+        // （合成值只在离所有实测起音都超过 TOL 时插入，故不会与实测值重合。）
+        var isSynth = [Bool](repeating: true, count: nOn)
+        for k in 0..<nOn where realOnsets.contains(onsets[k]) { isSynth[k] = false }
+
+        // 每个实测起音的窗口能量 + 全曲粗基准（用于判断认领到的起音是不是太弱）
+        var onsetRms = [Double](repeating: 0, count: nOn)
+        var roughR: [Double] = []
+        for k in 0..<nOn where !isSynth[k] {
+            onsetRms[k] = windowRms(pcm, onsets[k], DEFAULT_PRE, DEFAULT_LEN)
+            if onsetRms[k] > 0 { roughR.append(onsetRms[k]) }
+        }
+        let roughMed = roughR.isEmpty ? 0.0 : median(roughR)
 
         // 逐列判定
         let nCols = cols.count
@@ -102,6 +162,7 @@ enum ScoreAnalyzer {
         var rmsA = [Double](repeating: 0, count: nCols)
         var expPA = [Int](repeating: -1, count: nCols)
         var locPA = [Int](repeating: -1, count: nCols)
+        var consumed = [Int](repeating: -1, count: nCols)   // 本列认领的起音下标，-1=未认领到真实起音
 
         let WIN_B = 0.40
         let SEARCH_MAX = 4.0
@@ -112,18 +173,45 @@ enum ScoreAnalyzer {
             let c = cols[ci]
             let pred = A + B * c.t
 
-            // 1) pred 附近全局最近起音
+            // 1) pred 附近认领一个起音。三条规则协同：
+            //  a. 真实起音优先：补全插在 pred 上的合成锚点距离恒为 0，若一起比「最近」永远赢，
+            //     于是「延后 0.20s 弹」被认成按时（实测 late 变体 12 次全判 ok）。
+            //  b. 同窗口相对能量竞争：低于最强者 50% 的候选不参与「最近」比较。钢琴尾音常在
+            //     pred 附近再触发一个弱起音，比真起音更靠近 pred，会把「抢拍」洗成「弹得很轻」。
+            //  c. 归属校验：起音必须离本列 pred 最近，否则它属于相邻列。这是密集段落里
+            //     「漏弹」与「抢拍/拖拍」唯一的可靠分界（两者时间差完全相同）。
             var nearJ = -1
-            var nearD = WIN_B
-            for j in 0..<nOn {
+            var maxR = 0.0
+            for j in 0..<nOn where !isSynth[j] {
                 let oj = onsets[j]
                 if oj < pred - WIN_B || oj > pred + WIN_B { continue }
+                if onsetRms[j] > maxR { maxR = onsetRms[j] }
+            }
+            var nearD = WIN_B
+            for j in 0..<nOn where !isSynth[j] {
+                let oj = onsets[j]
+                if oj < pred - WIN_B || oj > pred + WIN_B { continue }
+                if maxR > 0 && onsetRms[j] < maxR * 0.50 { continue }
                 let d = abs(oj - pred)
+                var ownedByOther = false
+                for cj in 0..<nCols where cj != ci {
+                    if abs(oj - preds[cj]) < d { ownedByOther = true; break }
+                }
+                if ownedByOther { continue }
                 if d <= nearD { nearD = d; nearJ = j }
+            }
+            if nearJ == -1 {
+                nearD = WIN_B
+                for j in 0..<nOn where isSynth[j] {
+                    let oj = onsets[j]
+                    if oj < pred - WIN_B || oj > pred + WIN_B { continue }
+                    let d = abs(oj - pred)
+                    if d <= nearD { nearD = d; nearJ = j }
+                }
             }
 
             var foundJ = -1
-            let found: Double
+            var found: Double
             if nearJ != -1 {
                 found = onsets[nearJ]
                 foundJ = nearJ
@@ -153,7 +241,16 @@ enum ScoreAnalyzer {
                         let ce = compAt(pcm, onsets, j2, c.pitches, leakSet)
                         if ce.1 > absMin {
                             let d = abs(oj - pred)
-                            if d <= D_WRONG && d < bd { bd = d; bj2 = j2 }
+                            // 归属校验：某列的「错音证据」必须是离该列最近的起音，
+                            // 否则一个被删掉的音会顺手把相邻音当成自己的错音证据，
+                            // 漏弹被误报成错音。
+                            var skip = (d > D_WRONG || d >= bd)
+                            if !skip {
+                                for cj in 0..<nCols where cj != ci {
+                                    if abs(oj - preds[cj]) < d { skip = true; break }
+                                }
+                            }
+                            if !skip { bd = d; bj2 = j2 }
                         }
                         j2 += 1
                     }
@@ -166,41 +263,112 @@ enum ScoreAnalyzer {
             foundA[ci] = found
             var dbg = [Int](repeating: -1, count: 2)
             var en = [Double](repeating: 0, count: 2)
-            status[ci] = classify(pcm, c, found, DEFAULT_PRE, DEFAULT_LEN, absMin, leakSet, allExp, &dbg, &en)
+            var st = classify(pcm, c, found, DEFAULT_PRE, DEFAULT_LEN, absMin, leakSet, allExp, &dbg, &en)
+            var rmsV = windowRms(pcm, found, DEFAULT_PRE, DEFAULT_LEN)
+
+            // ---- 弱认领救援 ----
+            // 「pred ±0.40s 内最近的那个起音」未必是本列的音：钢琴尾音/制音器释放常在 pred
+            // 附近再触发一个弱起音，于是「抢拍 0.35s」会被认成「按时但弹得很轻」（实测拜厄3
+            // 的 early 变体被判成 soft）。认领位置明显偏弱时，在 ±0.45s 内改挑「本列期望音
+            // 能量最强」的真实起音，要求强 1.5 倍以上才换，避免把真·轻弹救成别的音。
+            if foundJ >= 0 && !isSynth[foundJ] && roughMed > 0 && rmsV < roughMed * 0.45 {
+                var bestE = compAt(pcm, onsets, foundJ, c.pitches, leakSet).0
+                var bestJ = -1
+                for j in 0..<nOn {
+                    if j == foundJ || isSynth[j] { continue }
+                    let oj = onsets[j]
+                    if oj < pred - 0.45 || oj > pred + 0.45 { continue }
+                    let e = compAt(pcm, onsets, j, c.pitches, leakSet).0
+                    if e > bestE * 1.5 { bestE = e; bestJ = j }
+                }
+                if bestJ != -1 {
+                    found = onsets[bestJ]
+                    foundJ = bestJ
+                    foundA[ci] = found
+                    st = classify(pcm, c, found, DEFAULT_PRE, DEFAULT_LEN, absMin, leakSet, allExp, &dbg, &en)
+                    rmsV = windowRms(pcm, found, DEFAULT_PRE, DEFAULT_LEN)
+                }
+            }
+
+            status[ci] = st
             expPA[ci] = dbg[0]
             locPA[ci] = dbg[1]
-            rmsA[ci] = windowRms(pcm, found, DEFAULT_PRE, DEFAULT_LEN)
-            _ = foundJ
+            rmsA[ci] = rmsV
+            consumed[ci] = (foundJ >= 0 && !isSynth[foundJ]) ? foundJ : -1
         }
 
-        // 多弹：只把远离所有列时间的孤立起音记为真正多弹
-        let EXTRA_WIN = 0.25
-        var extraOnsets: [Int] = []
-        for j in 0..<nOn {
-            let to = onsets[j]
-            let nearCol = cols.contains { abs(to - $0.t) <= EXTRA_WIN }
-            if !nearCol { extraOnsets.append(j) }
-        }
-
-        // 音量基准：命中列窗口能量中位数
+        // 音量基准：全曲中位数（多弹能量门限用）+ 音高邻域中位数（逐列音量判定用）
         let okRms = (0..<nCols).compactMap { i -> Double? in
             (status[i] == 0 && rmsA[i] > 0) ? rmsA[i] : nil
         }
         let medRms = okRms.isEmpty ? 0.0 : median(okRms)
 
+        // 同一首曲子里低音区与高音区的采样能量差可达 2~3 倍（实测拜厄3：低音列 54~63M，
+        // 中音列 25~38M），拿全曲中位数当基准必然把低音列判成「太响」。改为取「最低期望音
+        // 落在 ±5 半音内」的命中列能量中位数作逐列基准，样本不足 2 个时回退全曲中位数。
+        var okPV: [(Int, Double)] = []
+        for i in 0..<nCols where status[i] == 0 && rmsA[i] > 0 && !cols[i].pitches.isEmpty {
+            okPV.append((cols[i].pitches.min()!, rmsA[i]))
+        }
+
+        // 多弹：只把「远离所有列预测时刻」的孤立起音记为真正多弹。
+        // 【口径修正】原实现拿实测起音时刻直接和谱面时刻比，两者差一个 A 偏移 + B 拉伸，
+        // 于是每个合法起音都「离所有列很远」，干净演奏也能冒出几十个假多弹。必须与 preds 比。
+        // 另加能量门限：滤掉混响/制音器尾音产生的假起音。
+        let EXTRA_WIN = 0.25
+        let EXTRA_MIN_ENERGY = 0.45
+        var extraTimes: [Double] = []
+        for to in realOnsets {
+            var nearCol = false
+            for i in 0..<nCols where abs(to - preds[i]) <= EXTRA_WIN { nearCol = true; break }
+            if nearCol { continue }
+            if medRms > 0 && windowRms(pcm, to, DEFAULT_PRE, DEFAULT_LEN) < medRms * EXTRA_MIN_ENERGY { continue }
+            extraTimes.append(to)
+        }
+
         // 逐列错因归类
         var results: [NoteResult] = []
         var nOk = 0, nWrong = 0, nMiss = 0, nSoft = 0, nLoud = 0, nEarly = 0, nLate = 0
         for ci in 0..<nCols {
-            let dt = foundA[ci] - predA[ci]
-            let ratio = medRms > 0 ? rmsA[ci] / medRms : 1.0
+            // 本列是否真的认领到实测起音。false 时 found 是补全出来的合成值，dt 恒 0、
+            // 窗口能量落在音符尾音上，直接拿它们判时值/音量会把「抢拍」误标成「太轻」。
+            let reallyHit = consumed[ci] >= 0
+            var dt = foundA[ci] - predA[ci]
+            if !reallyHit {
+                // 改用「离本列最近的真实起音」量时值偏差（仅作诊断输出，不参与 early/late 判定）
+                var best = 1e9
+                for ro in realOnsets {
+                    let d = ro - predA[ci]
+                    if abs(d) < abs(best) { best = d }
+                }
+                dt = abs(best) <= 0.60 ? best : 0.0
+            }
+
+            var base = medRms
+            if !okPV.isEmpty && !cols[ci].pitches.isEmpty {
+                let mp = cols[ci].pitches.min()!
+                let near = okPV.filter { abs($0.0 - mp) <= 5 }.map { $0.1 }
+                if near.count >= 2 { base = median(near) }
+            }
+            let ratio = base > 0 ? rmsA[ci] / base : 1.0
+
             var err: String
             if status[ci] == 2 { err = "miss"; nMiss += 1 }
-            else if status[ci] == 1 { err = "wrong"; nWrong += 1 }
+            else if !reallyHit {
+                // 没认领到真实起音：此时 dt 只取到邻音的偏差，判 early/late 会把「整音删掉」
+                // 的那一列说成抢拍；残响也不是本列弹错的证据。只区分「有音在响」与「什么都没有」。
+                if status[ci] == 1 { err = "miss"; nMiss += 1 }
+                else { err = "ok"; nOk += 1 }
+            }
             else if dt < -EARLY_LATE_SEC { err = "early"; nEarly += 1 }
             else if dt > EARLY_LATE_SEC { err = "late"; nLate += 1 }
-            else if medRms > 0 && ratio < SOFT_RATIO { err = "soft"; nSoft += 1 }
-            else if medRms > 0 && ratio > LOUD_RATIO { err = "loud"; nLoud += 1 }
+            else if status[ci] == 1 {
+                // 起音有，但能量远低于邻域基线 → 多是被前一个音的残响蹭出来的假起音，按漏处理
+                if base > 0 && ratio < MISS_ENERGY_RATIO { err = "miss"; nMiss += 1 }
+                else { err = "wrong"; nWrong += 1 }
+            }
+            else if reallyHit && base > 0 && ratio < SOFT_RATIO { err = "soft"; nSoft += 1 }
+            else if reallyHit && base > 0 && ratio > LOUD_RATIO { err = "loud"; nLoud += 1 }
             else { err = "ok"; nOk += 1 }
 
             results.append(NoteResult(
@@ -222,11 +390,10 @@ enum ScoreAnalyzer {
 
         // 多弹挂到时间最近的列
         var extras: [[String: Any]] = []
-        for j in extraOnsets {
-            let to = onsets[j]
+        for to in extraTimes {
             var nearest = 0, bd = 1e18
             for ci in 0..<nCols {
-                let d = abs(cols[ci].t - to)
+                let d = abs(preds[ci] - to)      // 与预测时刻轴比较
                 if d < bd { bd = d; nearest = ci }
             }
             extras.append([
@@ -238,7 +405,7 @@ enum ScoreAnalyzer {
 
         let sum: [String: Any] = [
             "total": nCols, "ok": nOk, "wrong": nWrong, "miss": nMiss,
-            "extra": extraOnsets.count, "soft": nSoft, "loud": nLoud,
+            "extra": extraTimes.count, "soft": nSoft, "loud": nLoud,
             "early": nEarly, "late": nLate,
         ]
         return ScoreResult(notes: results, extras: extras, summary: sum)
