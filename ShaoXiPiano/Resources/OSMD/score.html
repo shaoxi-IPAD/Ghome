@@ -466,14 +466,38 @@ function ensureVisible(bb){
   } catch(e){}
 }
 
-function highlightLive(idx){
+/* 把「列索引 / 音符索引」映射到 noteBoxes 的下标。
+   三个数可能互不相等：
+     noteBoxes.length = OSMD 光标步进数（按时间位置，和弦算一步）
+     colCount         = App 的分列数（MidiParser.assignColumns）
+     noteCount        = App 的音符数（和弦会拆成多个音）
+   谁与 noteBoxes 等长就用谁；都不等时按比例映射，保证至少落在正确区段。 */
+function pickLiveIndex(noteIdx, colIdx, colCount, noteCount){
+  var N = noteBoxes.length;
+  if (N <= 0) return -1;
+  if (colIdx >= 0 && colCount === N) return colIdx;
+  if (noteCount === N && noteIdx >= 0 && noteIdx < N) return noteIdx;
+  if (colIdx >= 0 && colCount > 1) {
+    var k = Math.round(colIdx * (N - 1) / Math.max(1, colCount - 1));
+    return Math.max(0, Math.min(N - 1, k));
+  }
+  if (noteIdx >= 0 && noteCount > 1) {
+    var k2 = Math.round(noteIdx * (N - 1) / Math.max(1, noteCount - 1));
+    return Math.max(0, Math.min(N - 1, k2));
+  }
+  return -1;
+}
+
+function highlightLive(noteIdx, colIdx, colCount, noteCount){
   try {
     if (!cursor) return 0;
-    var bb = noteBoxes[idx];
+    var pick = pickLiveIndex(noteIdx, colIdx, colCount, noteCount);
+    if (pick < 0) return 0;
+    var bb = noteBoxes[pick];
     if (!bb) return 0;
     var g = liveLayerGet();
     if (!g) return 0;
-    liveIdx = idx;
+    liveIdx = pick;
 
     while (g.firstChild) g.removeChild(g.firstChild);
 
@@ -495,7 +519,7 @@ function highlightLive(idx){
     // 回传实际画出的位置，供诊断核对「高亮确实落在谱面上」
     try {
       if (window.iosBridge && iosBridge.liveLog)
-        iosBridge.liveLog(idx, Math.round(bb.x), Math.round(bb.y),
+        iosBridge.liveLog(pick, Math.round(bb.x), Math.round(bb.y),
                           Math.round(bb.w), Math.round(bb.h), noteBoxes.length);
     } catch(e){}
     return 1;

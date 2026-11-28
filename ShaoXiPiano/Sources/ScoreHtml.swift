@@ -55,6 +55,24 @@ enum ScoreHtml {
         let boot = """
         <script>
         (function(){
+          /* ---- iOS 桥接垫片 ----
+             score.html 原本是给 Android 写的，用 `iosBridge.onReady(n)` 这种直接调用
+             （Android addJavascriptInterface 风格）。WKWebView 里没有这种对象，
+             只有 `window.webkit.messageHandlers.<name>.postMessage(...)`。
+             不装这层垫片，页面永远收不到 onReady，练琴时的黄色高亮索引也建不起来。
+             统一把回传包成 [类型, ...] 数组，原生侧按类型分发。 */
+          window.iosBridge = window.iosBridge || {};
+          function _post(a){ try { window.webkit.messageHandlers.iosBridge.postMessage(a); } catch(e){} }
+          iosBridge.onReady = function(n){ _post(['ready', n]); };
+          iosBridge.onError = function(s){ _post(['err', String(s)]); };
+          iosBridge.onMarks = function(n){ _post(['marks', n]); };
+          iosBridge.onZoom  = function(z){ _post(['zoom', z]); };
+          iosBridge.liveLog = function(){
+            var a = Array.prototype.slice.call(arguments);
+            a.unshift('live');
+            _post(a);
+          };
+
           function showBootErr(m){
             try{
               var d=document.createElement('div');

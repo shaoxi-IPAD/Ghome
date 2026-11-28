@@ -22,7 +22,9 @@ final class PracticeViewController: UIViewController, WKScriptMessageHandler {
     private var locator: RealtimeLocator?
     private var liveCols: [ScoreAnalyzer.LiveCol] = []
     private var pendingIndexTries = 0
-    /// 实时高亮轨迹（诊断用，录音结束时落盘 Diag/last_live.txt）
+    /// 谱面预扫描到的音符框数量（0 = 扫描失败，黄色高亮不会生效）
+    private var noteBoxCount = 0
+    /// 实时高亮轨迹（诊断用，录音结束时落盘 Diag/ui_runs/<曲>/last_live.txt）
     private var liveLog: [String] = []
     private var liveStart: Date?
 
@@ -51,14 +53,16 @@ final class PracticeViewController: UIViewController, WKScriptMessageHandler {
             guard let self = self else { return }
             guard idx >= 0, idx < self.liveCols.count else { return }
             let noteIdx = self.liveCols[idx].noteIdx
-            if noteIdx >= 0 {
-                // 黄色高亮该列首个音的位置；视野不够时 JS 侧会自动把谱面带过去
-                self.web.evaluateJavaScript("highlightLive(\(noteIdx))", completionHandler: nil)
-            }
+            let colCount = self.liveCols.count
+            let noteCount = self.parsed?.notes.count ?? 0
+            // 黄色高亮：JS 侧会自行决定用列索引还是音符索引（两者可能都不等于光标步进数）
+            self.web.evaluateJavaScript(
+                "highlightLive(\(noteIdx),\(idx),\(colCount),\(noteCount))",
+                completionHandler: nil)
             if self.recorder.isRecording {
                 self.statusLv.text = matched
-                    ? "弹到第 \(idx + 1)/\(self.liveCols.count) 列"
-                    : "跟随到第 \(idx + 1)/\(self.liveCols.count) 列（未对上音高）"
+                    ? "弹到第 \(idx + 1)/\(colCount) 列"
+                    : "跟随到第 \(idx + 1)/\(colCount) 列（未对上音高）"
             }
         }
         locator = loc
@@ -205,11 +209,14 @@ final class PracticeViewController: UIViewController, WKScriptMessageHandler {
         levelBar.progress = 0
         web.evaluateJavaScript("clearLive();showCursor()", completionHandler: nil)
         // 实时高亮轨迹落盘（与 last_score.json 同目录，便于一次拉取核对）
-        if !liveLog.isEmpty {
+        do {
             let runDir = Diag.dir.appendingPathComponent("ui_runs")
                 .appendingPathComponent(song.id)
             try? FileManager.default.createDirectory(at: runDir, withIntermediateDirectories: true)
-            let txt = liveLog.joined(separator: "\n") + "\n"
+            var txt = "# boxes=\(noteBoxCount) cols=\(liveCols.count) live=\(liveLog.count)\n"
+            txt += "# 时间\t音符索引\tbbox左上\t宽x高\t预扫描长度\n"
+            txt += liveLog.joined(separator: "\n")
+            if !liveLog.isEmpty { txt += "\n" }
             try? txt.data(using: .utf8)?
                 .write(to: runDir.appendingPathComponent("last_live.txt"), options: .atomic)
         }
@@ -309,29 +316,39 @@ final class PracticeViewController: UIViewController, WKScriptMessageHandler {
     }
 
     // MARK: WKScriptMessageHandler
+    //
+    // H5 侧通过 ScoreHtml 注入的垫片统一回传 ["类型", 参数...]：
+    //   ["ready", n]                              谱面渲染完成
+    //   ["live", noteIdx, x, y, w, h, boxCount]  黄色高亮实际画出的位置（诊断用）
+    //   ["err", msg]                              页面报错
     func userContentController(_ userContentController: WKUserContentController,
                                didReceive message: WKScriptMessage) {
-        // highlightLive 成功后回传 [noteIdx, x, y, w, h, boxCount]，用于诊断
-        if let arr = message.body as? [Any], arr.count >= 5 {
-            let idx = (arr[0] as? NSNumber)?.intValue ?? -1
-            let x = (arr[1] as? NSNumber)?.intValue ?? -1
-            let y = (arr[2] as? NSNumber)?.intValue ?? -1
-            let bw = (arr[3] as? NSNumber)?.intValue ?? -1
-            let bh = (arr[4] as? NSNumber)?.intValue ?? -1
-            let total = arr.count > 5 ? ((arr[5] as? NSNumber)?.intValue ?? -1) : -1
+        guard let arr = message.body as? [Any], let kind = arr.first as? String else { return }
+
+        switch kind {
+        case "ready":
+            // 等 fitView 的 setTimeout 链跑完再扫描，否则 bbox 可能还没定
+            scheduleIndexBoxes(after: 0.35)
+
+        case "live":
+            guard arr.count >= 6 else { return }
+            let idx = (arr[1] as? NSNumber)?.intValue ?? -1
+            let x = (arr[2] as? NSNumber)?.intValue ?? -1
+            let y = (arr[3] as? NSNumber)?.intValue ?? -1
+            let bw = (arr[4] as? NSNumber)?.intValue ?? -1
+            let bh = (arr[5] as? NSNumber)?.intValue ?? -1
+            let total = arr.count > 6 ? ((arr[6] as? NSNumber)?.intValue ?? -1) : -1
             let t = liveStart.map { Date().timeIntervalSince($0) } ?? 0
             liveLog.append(String(format: "%.2f\t%d\t%d,%d\t%d x %d\tboxes=%d",
                                   t, idx, x, y, bw, bh, total))
-            return
-        }
-        // score.html 在 render 完成后调用 iosBridge.onReady(noteCount)，参数是音符数
-        if message.body is Int || message.body is Double {
-            // 等 fitView 的 setTimeout 链跑完再扫描，否则 bbox 可能还没定
-            scheduleIndexBoxes(after: 0.35)
-            return
-        }
-        if let s = message.body as? String, !s.isEmpty {
-            statusLv.text = "谱面提示：\(s)"
+
+        case "err":
+            if arr.count >= 2, let s = arr[1] as? String, !s.isEmpty {
+                statusLv.text = "谱面提示：\(s)"
+            }
+
+        default:
+            break
         }
     }
 
@@ -343,6 +360,7 @@ final class PracticeViewController: UIViewController, WKScriptMessageHandler {
             self.web.evaluateJavaScript("indexNoteBoxes()") { res, _ in
                 let n = (res as? NSNumber)?.intValue ?? 0
                 if n > 0 {
+                    self.noteBoxCount = n
                     self.pendingIndexTries = 0
                     return
                 }
