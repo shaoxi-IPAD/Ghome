@@ -470,8 +470,8 @@ enum ScoreAnalyzer {
             // 补判：弱抢拍音常被起音检测漏掉，但「预测时刻仍有该音的尾音 + 绝对偏差
             // 在 -0.14~-0.28s」足以区分抢拍与漏弹（漏弹时谱面时刻期望音基本不存在）。
             // 五场小蜜蜂真机录音：两处 GT 全中，干净/错音/漏弹/拖拍 0 误报。
-            if status[ci] == 0 && (finalErr == "ok" || finalErr == "soft")
-                && dt < -0.14 && dt > -0.28 && ratio > 0.20
+            if !reallyHit && status[ci] == 0 && (finalErr == "ok" || finalErr == "soft")
+                && dt < -0.16 && dt > -0.28 && ratio > 0.18
                 && fundamentalRatioAt(pcm, predA[ci], cols[ci].pitches) > 50 {
                 if finalErr == "soft" { nSoft -= 1 } else { nOk -= 1 }
                 nEarly += 1
