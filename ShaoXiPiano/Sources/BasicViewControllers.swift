@@ -185,7 +185,9 @@ final class MineViewController: UIViewController {
         title = "我的"
         view.backgroundColor = UIColor(white: 0.97, alpha: 1)
         let lb = UILabel()
-        lb.text = "劭希评琴 v1.0 iPad 版\n\n离线评琴 · 无需联网\n48 首曲库 · 逐音打分 · 回看红标"
+        // 版本号跟 Info.plist 走，避免装机后「我的」页仍显示开发初期的 v1.0
+        let ver = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        lb.text = "劭希评琴 v\(ver) iPad 版\n\n离线评琴 · 无需联网\n48 首曲库 · 逐音打分 · 回看红标"
         lb.numberOfLines = 0
         lb.textAlignment = .center
         lb.font = .systemFont(ofSize: 17)
