@@ -16,6 +16,15 @@ enum ScoreAnalyzer {
     private static let HARM_OFFSET = [12, 19, 24]
     private static let TEMPO_MIN = 0.40
     private static let TEMPO_MAX = 2.60
+    // 速度先验：全局对齐原先只按「命中列数」取最大，退化解会胜出。
+    // 实测（小蜜蜂 late 变体，23 列 / 52 个起音）：把整首压到 0.46 倍时，预测网格间距
+    // 缩到 0.166s，在 0.08s 容差下被密集起音几乎全部吸收 —— 命中 23/23；
+    // 而正确的 1.0 倍只有 22/23（有一个音被刻意推迟 0.2s）。于是 B 被拽到 0.46，
+    // 每列 pred 偏移最大到 4s，本来干净的列集体被判「错音」（一轮 6 处误报）。
+    // 修法：目标函数改为 命中数 − λ·|B−1|·列数。λ=0.5 表示「B 偏 1 两个单位才抵 1 个命中」：
+    // 真学生 0.6~1.3 倍速演奏的命中数是压倒性的，依然能选对；
+    // 但为了 1 个命中去换 0.54 的速度偏移已不可能。
+    private static let TEMPO_PRIOR = 0.5
     private static let ACCEPT_BG = 2.0
     private static let ONSET_COMPLETE_TOL = 0.12
     private static let ONSET_NOISE_RATIO = 0.10
@@ -117,7 +126,8 @@ enum ScoreAnalyzer {
         var A = 0.0, B = 1.0
         if onsets.count >= 2 && cols.count >= 2 {
             let HIT_TOL = 0.08
-            var bestHit = -1
+            let scoreN = Double(cols.count)
+            var bestObj = -1e18
             var bestCost = 1e18
             var bestB = 1.0
             // 首音锚点不假定 onsets[0]：真机上它可能是没被噪声门限拦下的爆音。
@@ -139,8 +149,10 @@ enum ScoreAnalyzer {
                             for o in onsets where abs(o - q) < nd { nd = abs(o - q) }
                             if nd <= HIT_TOL { hit += 1; cost += nd }
                         }
-                        if hit > bestHit || (hit == bestHit && cost < bestCost) {
-                            bestHit = hit; bestCost = cost; bestB = b
+                        // 速度先验惩罚：防止「压缩整首」的退化解靠密集起音刷命中数
+                        let obj = Double(hit) - TEMPO_PRIOR * abs(b - 1.0) * scoreN
+                        if obj > bestObj + 1e-9 || (abs(obj - bestObj) <= 1e-9 && cost < bestCost) {
+                            bestObj = obj; bestCost = cost; bestB = b
                         }
                     }
                     b += step
