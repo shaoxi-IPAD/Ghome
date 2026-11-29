@@ -69,6 +69,8 @@ enum ScoreAnalyzer {
         // 这么低的电平会被整体当成静音，整首判成「全部漏弹」。统一把 99.5 分位电平
         // 拉到满量程 50%，增益上限 64 倍（再高只会放大底噪）。
         let pcm = autoGain(rawPcm)
+        // 换了一段录音就必须清空频谱缓存（窗口起点撞车会拿到上一遍的旧值）
+        (Thread.current.threadDictionary[specCacheKey] as? NSMutableDictionary)?.removeAllObjects()
         let cols = buildColumns(notes, ppq: ppq, bpm: bpm, numerator: numerator, denominator: denominator)
         guard !cols.isEmpty else { return nil }
 
@@ -419,7 +421,7 @@ enum ScoreAnalyzer {
         // 改用「相对全曲中位偏移」：低通量阈值重检起音（抢拍音可能被前音尾音掩蔽），
         // 按期望音基频能量就近认领，取所有命中列偏移的中位数当零点。
         // 小蜜蜂五场真机录音：抢拍 0/2 → 2/2，干净/错音/漏弹/拖拍 0 误报。
-        let timingFix = timingOverrides(pcm, cols, preds, status, onsetFloor: onsetFloor)
+        let timingFix = timingOverrides(pcm, cols, preds, status, onsetFloor: onsetFloor, env: env)
 
         // 逐列错因归类
         var results: [NoteResult] = []
@@ -569,26 +571,48 @@ enum ScoreAnalyzer {
     /// 抢拍二次判定：用「相对全曲中位偏移」代替绝对对齐时间。
     /// 返回被改写的列与错因。只判提前，不判拖拍（拖拍会被同音尾音抢走，宁可不报）。
     private static func timingOverrides(_ pcm: [Int16], _ cols: [Col], _ preds: [Double],
-                                        _ status: [Int], onsetFloor: Double) -> [Int: (err: String, dtMs: Int)] {
-        let env = energyEnvelope(pcm)
+                                        _ status: [Int], onsetFloor: Double,
+                                        env: [Double]) -> [Int: (err: String, dtMs: Int)] {
+        // env 由调用方传入：原来这里又重算了一遍全曲包络（15s×16k 的整段扫描），纯浪费。
         let low = detectAllOnsets(env, absFloor: onsetFloor, fluxRatio: 0.04)
         guard low.count >= 2 else { return [:] }
 
         // 每个低阈值起音的「期望音基频能量 / 全谱中位」，用来挑出真正属于本列的起音。
         let len = Int(DEFAULT_LEN * Double(SR))
-        var ratio = [[Double]](repeating: [Double](repeating: 0, count: MAX_MIDI - MIN_MIDI + 1),
-                               count: low.count)
-        for (j, o) in low.enumerated() {
+        let nPitch = MAX_MIDI - MIN_MIDI + 1
+        // 只有「离某个待判列 ±0.40s 内」的起音才会被下面读到，其余整个音高谱纯属白算。
+        // （结果与全算完全一致，因为未标记的 j 从不会被读取。）
+        var need = [Bool](repeating: false, count: low.count)
+        var needN = 0
+        for ci in 0..<cols.count where status[ci] == 0 {
+            for j in 0..<low.count where !need[j] {
+                if abs(low[j] - preds[ci]) <= 0.40 { need[j] = true; needN += 1 }
+            }
+        }
+        if needN == 0 { return [:] }
+        // 各起音窗口互不相干，多核并行（老 iPad 双核约 2 倍，A12 以上 3~4 倍）。
+        // 注意：并行里写的是裸指针而不是 Swift 数组——多个线程写同一数组的不同下标
+        // 会踩 COW 与独占性检查，属于未定义行为。
+        let needed = (0..<low.count).filter { need[$0] }
+        let total = low.count * nPitch
+        let ratioFlat = UnsafeMutablePointer<Double>.allocate(capacity: total)
+        ratioFlat.initialize(repeating: 0, count: total)
+        defer { ratioFlat.deinitialize(count: total); ratioFlat.deallocate() }
+        let pcmRef = pcm
+        let lowRef = low
+        concurrentPerform(count: needed.count) { idx in
+            let j = needed[idx]
+            let o = lowRef[j]
             var st = Int((o + DEFAULT_PRE) * Double(SR))
             var en = st + len
             if st < 0 { st = 0 }
-            if en > pcm.count { en = pcm.count }
-            guard en - st >= 512 else { continue }
-            var e = [Double](repeating: 0, count: MAX_MIDI - MIN_MIDI + 1)
-            for m in MIN_MIDI...MAX_MIDI { e[m - MIN_MIDI] = goertzelHann(pcm, st, en, midiFreq(m)) }
+            if en > pcmRef.count { en = pcmRef.count }
+            if en - st < 512 { return }
+            let e = hannSpectrum(pcmRef, st, en)
             let med = median(e)
-            if med <= 0 { continue }
-            ratio[j] = e.map { $0 / max(med, 1e-9) }
+            if med <= 0 { return }
+            let inv = 1.0 / max(med, 1e-9)
+            for m in 0..<nPitch { ratioFlat[j * nPitch + m] = e[m] * inv }
         }
 
         var offsets = [Double?](repeating: nil, count: cols.count)
@@ -600,7 +624,7 @@ enum ScoreAnalyzer {
                 if d > 0.40 || d >= bestD { continue }
                 var fit = 0.0
                 for p in cols[ci].pitches where p >= MIN_MIDI && p <= MAX_MIDI {
-                    fit = max(fit, ratio[j][p - MIN_MIDI])
+                    fit = max(fit, ratioFlat[j * nPitch + p - MIN_MIDI])
                 }
                 if fit > 60 { bestD = d; bestT = low[j] }
             }
@@ -725,8 +749,7 @@ enum ScoreAnalyzer {
         let tot = Double(sq) / Double(n)
         if tot < absMin { return 2 }
 
-        var allE = [Double](repeating: 0, count: MAX_MIDI - MIN_MIDI + 1)
-        for m in MIN_MIDI...MAX_MIDI { allE[m - MIN_MIDI] = complex(pcm, st, enEnd, m) }
+        let allE = spectrum(pcm, st, enEnd)
 
         var lo = MAX_MIDI, hi = MIN_MIDI
         for m in c.pitches { if m < lo { lo = m }; if m > hi { hi = m } }
@@ -795,8 +818,7 @@ enum ScoreAnalyzer {
         var enEnd = st + Int(DEFAULT_LEN * Double(SR))
         if st < 0 { st = 0 }
         if enEnd > pcm.count { enEnd = pcm.count }
-        var allE = [Double](repeating: 0, count: MAX_MIDI - MIN_MIDI + 1)
-        for m in MIN_MIDI...MAX_MIDI { allE[m - MIN_MIDI] = complex(pcm, st, enEnd, m) }
+        let allE = spectrum(pcm, st, enEnd)
         var eExp = 0.0
         for p in pitches where p >= MIN_MIDI && p <= MAX_MIDI {
             let v = allE[p - MIN_MIDI]
@@ -868,6 +890,15 @@ enum ScoreAnalyzer {
     /// Hann 窗版 Goertzel：矩形窗的旁瓣太宽（±1 个半音只衰减十几 dB），
     /// 会让「没弹的音」也有一截能量，半音级比较就分不出来。
     private static func goertzelHann(_ pcm: [Int16], _ start: Int, _ end: Int, _ freq: Double) -> Double {
+        return pcm.withUnsafeBufferPointer { pp in
+            guard let base = pp.baseAddress else { return 0 }
+            return goertzelHannRaw(base, start, end, freq)
+        }
+    }
+
+    /// 与 `goertzelHann` 逐位一致的指针版本（省掉每样本的数组边界检查，并可在并发里用）
+    private static func goertzelHannRaw(_ base: UnsafePointer<Int16>,
+                                        _ start: Int, _ end: Int, _ freq: Double) -> Double {
         let n = end - start
         if n <= 0 { return 0 }
         let k = Int(0.5 + Double(n) * freq / Double(SR))
@@ -878,7 +909,7 @@ enum ScoreAnalyzer {
         let denom = Double(max(1, n - 1))
         for i in 0..<n {
             let win = 0.5 - 0.5 * cos(2.0 * Double.pi * Double(i) / denom)
-            let s = Double(pcm[start + i]) * win + coeff * sPrev - sPrev2
+            let s = Double(base[start + i]) * win + coeff * sPrev - sPrev2
             sPrev2 = sPrev
             sPrev = s
         }
@@ -886,8 +917,69 @@ enum ScoreAnalyzer {
         return power
     }
 
+    /// 49 个音高的 Hann 基频功率谱（不做谐波加权），供抢拍二次判定的归一化用。
+    private static func hannSpectrum(_ pcm: [Int16], _ st: Int, _ en: Int) -> [Double] {
+        var e = [Double](repeating: 0, count: MAX_MIDI - MIN_MIDI + 1)
+        pcm.withUnsafeBufferPointer { pp in
+            guard let base = pp.baseAddress else { return }
+            for m in MIN_MIDI...MAX_MIDI {
+                e[m - MIN_MIDI] = goertzelHannRaw(base, st, en, midiFreq(m))
+            }
+        }
+        return e
+    }
+
+    /// 简单的并行 for（不引入 GCD 依赖到热路径之外）
+    private static func concurrentPerform(count: Int, _ body: @escaping (Int) -> Void) {
+        if count <= 1 {
+            for i in 0..<max(count, 0) { body(i) }
+            return
+        }
+        DispatchQueue.concurrentPerform(iterations: count, execute: body)
+    }
+
+
     private static func midiFreq(_ m: Int) -> Double {
         440.0 * pow(2.0, Double(m - 69) / 12.0)
+    }
+
+    /// 逐窗口 49 个音高的谐波加权功率谱（= 原 `complex()` 逐音高调用的结果，数值完全一致）。
+    ///
+    /// 原来 classify / compAt / semitoneScan 三处都要为同一个窗口跑 49 次 `complex()`，
+    /// 而每次 `complex()` 内部又要 3 次 goertzel（基频 + 高八度 + 高十二度）——一次打分
+    /// 光这里就是「列数 × 3 处 × 49 × 3 × 3520」次乘加，老 iPad（A7）上要数秒。
+    ///
+    /// 两个等价优化：
+    ///  ① 谐波项复用：`complex(m)` 的 m+12 项正好是 m+12 自己的基频项，故先算一张
+    ///     g[36...103] 的基频表，再折叠成 complex —— goertzel 调用次数 147 → 68。
+    ///  ② 同一窗口重复调用直接取缓存（救援重判、compAt 多次探测同一列）。
+    /// 结果与旧实现逐位一致（同函数同参数），只是不再重复算。
+    private static let specCacheKey = "SXScoreSpecCache"
+
+    private static func spectrum(_ pcm: [Int16], _ st: Int, _ enEnd: Int) -> [Double] {
+        let td = Thread.current.threadDictionary
+        let cache = (td[specCacheKey] as? NSMutableDictionary) ?? {
+            let d = NSMutableDictionary()
+            td[specCacheKey] = d
+            return d
+        }()
+        let key = NSNumber(value: st &* 100_0003 &+ enEnd)
+        if let hit = cache[key] as? [Double] { return hit }
+
+        let gLo = MIN_MIDI
+        let gHi = min(MAX_MIDI + 19, 127)
+        var g = [Double](repeating: 0, count: gHi - gLo + 1)
+        for p in gLo...gHi { g[p - gLo] = goertzel(pcm, st, enEnd, midiFreq(p)) }
+        var out = [Double](repeating: 0, count: MAX_MIDI - MIN_MIDI + 1)
+        for m in MIN_MIDI...MAX_MIDI {
+            let e1 = g[m - gLo]
+            let e2 = (m + 12 <= MAX_MIDI) ? g[m + 12 - gLo] : 0
+            let e3 = (m + 19 <= MAX_MIDI) ? g[m + 19 - gLo] : 0
+            out[m - MIN_MIDI] = e1 + 0.5 * e2 + 0.25 * e3
+        }
+        if cache.count > 256 { cache.removeAllObjects() }
+        cache[key] = out
+        return out
     }
 
     private static func goertzel(_ pcm: [Int16], _ start: Int, _ end: Int, _ freq: Double) -> Double {
@@ -972,8 +1064,7 @@ extension ScoreAnalyzer {
         if en - st < 512 { return (-1, 0, 0) }
         st = max(0, st)
         en = min(pcm.count, en)
-        var allE = [Double](repeating: 0, count: MAX_MIDI - MIN_MIDI + 1)
-        for m in MIN_MIDI...MAX_MIDI { allE[m - MIN_MIDI] = complex(pcm, st, en, m) }
+        let allE = spectrum(pcm, st, en)
         var best = -1
         var peak = 0.0
         for m in MIN_MIDI...MAX_MIDI {

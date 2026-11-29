@@ -108,7 +108,12 @@ enum Diag {
         appendStr("fmt "); append32(16); append16(1); append16(1)
         append32(UInt32(sr)); append32(UInt32(sr) * 2); append16(2); append16(16)
         appendStr("data"); append32(UInt32(n))
-        for s in pcm { var x = s.littleEndian; data.append(withUnsafeBytes(of: &x) { Data($0) }) }
+        // 批量追加（原来逐样本 append 一个 2 字节 Data，24 万个样本要几十毫秒起）
+        pcm.withUnsafeBufferPointer { buf in
+            let raw = UnsafeRawPointer(buf.baseAddress!)
+            data.append(UnsafeBufferPointer(start: raw.assumingMemoryBound(to: UInt8.self),
+                                            count: buf.count * 2))
+        }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("diag_rec.wav")
         do { try data.write(to: url); return url } catch { return nil }
     }

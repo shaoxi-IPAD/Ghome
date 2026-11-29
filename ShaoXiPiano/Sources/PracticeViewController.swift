@@ -264,18 +264,22 @@ final class PracticeViewController: UIViewController, WKScriptMessageHandler {
                 let ms = sum["miss"] as? Int ?? 0
                 let ex = sum["extra"] as? Int ?? 0
                 self.statusLv.text = "命中 \(ok)/\(tot)　错音 \(wr)　漏音 \(ms)　多弹 \(ex)"
-                // 诊断物料落盘（Documents/Diag/），便于导出复核
-                Diag.dump(song: self.song, parsed: ps, bpm: AppSettings.shared.defaultBpm,
-                          pcm: pcm, result: r)
-                // 五线谱红标（留档，返回本页仍可见）
-                self.markErrors(r)
-                // 录音落盘，供报告页「回听」
+                // 报告页立刻弹：诊断落盘（写 4 个文本 + 一个 24 万样本的 wav）和谱面红标
+                // 都挪到跳转之后，不再挡着用户看分。
                 let wav = self.wavURL(from: pcm)
-                // 跳报告页（两位小数 + 分项 + 回听/标准/回看）
                 let rv = ReportViewController()
                 rv.record = rec
                 rv.recordingURL = wav
                 self.navigationController?.pushViewController(rv, animated: true)
+                DispatchQueue.global(qos: .utility).async {
+                    // 诊断物料落盘（Documents/Diag/），便于导出复核
+                    Diag.dump(song: self.song, parsed: ps, bpm: AppSettings.shared.defaultBpm,
+                              pcm: pcm, result: r)
+                    DispatchQueue.main.async {
+                        // 五线谱红标（留档，返回本页仍可见）
+                        self.markErrors(r)
+                    }
+                }
             }
         }
     }
@@ -333,7 +337,11 @@ final class PracticeViewController: UIViewController, WKScriptMessageHandler {
         appendStr("fmt "); append32(16); append16(1); append16(1)
         append32(UInt32(sr)); append32(UInt32(sr) * 2); append16(2); append16(16)
         appendStr("data"); append32(UInt32(n))
-        for s in pcm { var x = s.littleEndian; data.append(withUnsafeBytes(of: &x) { Data($0) }) }
+        pcm.withUnsafeBufferPointer { buf in
+            let raw = UnsafeRawPointer(buf.baseAddress!)
+            data.append(UnsafeBufferPointer(start: raw.assumingMemoryBound(to: UInt8.self),
+                                            count: buf.count * 2))
+        }
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("last_take.wav")
         try? data.write(to: url)
         return url
