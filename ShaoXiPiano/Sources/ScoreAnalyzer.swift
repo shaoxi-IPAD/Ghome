@@ -255,7 +255,11 @@ enum ScoreAnalyzer {
             for j in 0..<nOn where !isSynth[j] {
                 let oj = onsets[j]
                 if oj < pred - WIN_B || oj > pred + WIN_B { continue }
-                if maxR > 0 && onsetRms[j] < maxR * 0.50 { continue }
+                // 几乎正好落在期望时刻（±50ms）的起音不能被能量竞争降级：
+                // 它不可能是「认错人」的候选。（实锤：哈农 col17 的真音 A4 在 5.416，
+                // 被 0.40s 窗口里邻列 B4 的强音压到 0.39 倍而被过滤，于是去认领了
+                // 5.548 那个杂散起音，本来干净的演奏被判「错音」。）
+                if maxR > 0 && onsetRms[j] < maxR * 0.50 && abs(oj - pred) > 0.05 { continue }
                 let d = abs(oj - pred)
                 var ownedByOther = false
                 for cj in 0..<nCols where cj != ci {
@@ -347,6 +351,15 @@ enum ScoreAnalyzer {
                     if j == foundJ || isSynth[j] { continue }
                     let oj = onsets[j]
                     if oj < pred - 0.45 || oj > pred + 0.45 { continue }
+                    // 紧贴相邻列期望时刻（±80ms）的起音就是邻列的音，不许被救援抢走。
+                    // 实锤：生日快乐 col14 期望 G5(79)，自己的音在 8.092 但很轻，
+                    // 救援把 col13 的 7.812 抢了来 —— G4 的二次谐波正好是 G5，能量极大，
+                    // 纯靠「期望音能量」分不开，只能靠归属。
+                    var stealed = false
+                    for cj in 0..<nCols where cj != ci {
+                        if abs(oj - preds[cj]) <= 0.08 { stealed = true; break }
+                    }
+                    if stealed { continue }
                     let e = compAt(pcm, onsets, j, c.pitches, leakSet).0
                     if e > bestE * 1.5 { bestE = e; bestJ = j }
                 }
