@@ -1,0 +1,7 @@
+run=39 commit=73991a96d65e992838c142d7078b79953b2fc967 at=2026-11-29T14:28:58Z
+=== xcodebuild -version ===
+Xcode 16.4
+Build version 16F6
+=== selected xcode ===
+/Applications/Xcode_16.4.app/Contents/Developer
+=== compile errors ===
