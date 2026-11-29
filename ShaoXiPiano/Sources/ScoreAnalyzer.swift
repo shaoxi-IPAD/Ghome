@@ -467,6 +467,17 @@ enum ScoreAnalyzer {
                 if fix.err == "early" { nOk -= 1; nEarly += 1 }
                 else if fix.err == "late" { nOk -= 1; nLate += 1 }
             }
+            // 补判：弱抢拍音常被起音检测漏掉，但「预测时刻仍有该音的尾音 + 绝对偏差
+            // 在 -0.14~-0.28s」足以区分抢拍与漏弹（漏弹时谱面时刻期望音基本不存在）。
+            // 五场小蜜蜂真机录音：两处 GT 全中，干净/错音/漏弹/拖拍 0 误报。
+            if status[ci] == 0 && (finalErr == "ok" || finalErr == "soft")
+                && dt < -0.14 && dt > -0.28 && ratio > 0.20
+                && fundamentalRatioAt(pcm, predA[ci], cols[ci].pitches) > 50 {
+                if finalErr == "soft" { nSoft -= 1 } else { nOk -= 1 }
+                nEarly += 1
+                finalErr = "early"
+                finalDtMs = Int((dt * 1000.0).rounded())
+            }
 
             results.append(NoteResult(
                 pitchStatus: status[ci],
@@ -508,6 +519,26 @@ enum ScoreAnalyzer {
             "early": nEarly, "late": nLate,
         ]
         return ScoreResult(notes: results, extras: extras, summary: sum)
+    }
+
+    /// 谱面时刻上「期望音基频能量 / 全谱中位」。漏弹时该比值接近 0，
+    /// 抢拍时虽然起音早了，但预测时刻仍留有尾音，能量比通常上百倍。
+    private static func fundamentalRatioAt(_ pcm: [Int16], _ t: Double, _ pitches: Set<Int>) -> Double {
+        guard !pitches.isEmpty else { return 0 }
+        var st = Int((t + DEFAULT_PRE) * Double(SR))
+        var en = st + Int(DEFAULT_LEN * Double(SR))
+        if st < 0 { st = 0 }
+        if en > pcm.count { en = pcm.count }
+        guard en - st >= 512 else { return 0 }
+        var e = [Double](repeating: 0, count: MAX_MIDI - MIN_MIDI + 1)
+        for m in MIN_MIDI...MAX_MIDI { e[m - MIN_MIDI] = goertzelHann(pcm, st, en, midiFreq(m)) }
+        let med = median(e)
+        if med <= 0 { return 0 }
+        var best = 0.0
+        for p in pitches where p >= MIN_MIDI && p <= MAX_MIDI {
+            best = max(best, e[p - MIN_MIDI] / med)
+        }
+        return best
     }
 
     /// 抢拍二次判定：用「相对全曲中位偏移」代替绝对对齐时间。
